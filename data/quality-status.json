@@ -1,0 +1,10 @@
+{
+  "checked_at": "2026-11-29T20:08:59.757Z",
+  "score": 100,
+  "pages_checked": 20,
+  "findings_count": 0,
+  "critical_count": 0,
+  "worker": "embedded-browser",
+  "agent": "browser-rule-advisor",
+  "publication": "review-required"
+}

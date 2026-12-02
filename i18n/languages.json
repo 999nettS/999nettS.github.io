@@ -1,0 +1,10 @@
+{
+  "source":"en",
+  "last_verified":"2026-11-15",
+  "selection_source":"https://www.statice.is/publications/news-archive/inhabitants/population-by-origin/",
+  "languages":[
+    {"code":"en","name":"English","status":"published"},
+    {"code":"is","name":"Íslenska","english_name":"Icelandic","status":"published","priority_reason":"Primary language of Icelandic payslips, collective agreements, pension statements and official sources."},
+    {"code":"pl","name":"Polski","status":"needs_native_review","priority_reason":"People born in Poland were Iceland's largest immigrant group on 1 January 2026: 23,055 people, 29.9% of immigrants."}
+  ]
+}

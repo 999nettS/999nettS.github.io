@@ -1,0 +1,3 @@
+NEX Launavakt public static build
+Built: 2026-11-29T20:08:59.765Z
+Source remains private/noindex; only this folder enables indexing.

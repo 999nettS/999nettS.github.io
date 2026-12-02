@@ -1,0 +1,38 @@
+{
+  "tax_credit": {
+    "id": "tax_credit",
+    "url": "https://www.skatturinn.is/english/individuals/personal-tax-credit/",
+    "fingerprint": "94b46499c88f11acef00235801ee51ac87e8d615916aedc3315166cbbf5f8227",
+    "checked_at": "2026-11-14T18:59:46.141Z"
+  },
+  "tax_brackets": {
+    "id": "tax_brackets",
+    "url": "https://www.skatturinn.is/english/individuals/key-rates-and-amounts/2026/key-rates-and-amounts-2026",
+    "fingerprint": "80d817884a089abd1984c5c1efba7308b3b34eb3ee265ccb6a7514c372104396",
+    "checked_at": "2026-11-14T18:59:46.143Z"
+  },
+  "sameyki_state": {
+    "id": "sameyki_state",
+    "url": "https://sameyki.is/kaup-og-kjor/kjarasamningur-vid-rikid/",
+    "fingerprint": "d2420acd8e500702151ac704a4805336629c300aa6c5b30fe40d3244e372de6e",
+    "checked_at": "2026-11-14T18:59:46.518Z"
+  },
+  "vr_wages": {
+    "id": "vr_wages",
+    "url": "https://www.vr.is/en/employment-terms/wages/",
+    "fingerprint": "8e78737872d66f60e196cdd16d4fe009993c73d932a655ab986eda88af3af02d",
+    "checked_at": "2026-11-14T18:59:46.331Z"
+  },
+  "efling_agreements": {
+    "id": "efling_agreements",
+    "url": "https://www.efling.is/en-gb/kjarasamningur/sa",
+    "fingerprint": "3e0b38dd7609f3620626d4381adcdd8050a59eac35e812a541ff3a8b9def47b2",
+    "checked_at": "2026-11-14T18:59:46.384Z"
+  },
+  "pension": {
+    "id": "pension",
+    "url": "https://www.lifeyrismal.is/en/qa",
+    "fingerprint": "4ed46c756206dc38a483c0ce5cac6683662b0dda73bd6e0992abb77a78a3d4b7",
+    "checked_at": "2026-11-14T18:59:46.447Z"
+  }
+}

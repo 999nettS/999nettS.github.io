@@ -1,0 +1,13 @@
+{
+  "source_language": "en",
+  "review_policy": "Translations require native-speaker and owner approval before publication.",
+  "terms": [
+    {"key":"personal_tax_credit","en":"personal tax credit","is":"persónuafsláttur","pl":"ulga podatkowa (persónuafsláttur)"},
+    {"key":"withholding_tax","en":"withholding tax","is":"staðgreiðsla","pl":"zaliczka na podatek (staðgreiðsla)"},
+    {"key":"pension_fund","en":"pension fund","is":"lífeyrissjóður","pl":"fundusz emerytalny (lífeyrissjóður)"},
+    {"key":"trade_union","en":"trade union","is":"stéttarfélag","pl":"związek zawodowy (stéttarfélag)"},
+    {"key":"gross_pay","en":"gross pay","is":"brúttólaun","pl":"wynagrodzenie brutto (brúttólaun)"},
+    {"key":"net_pay","en":"net pay","is":"útborguð laun","pl":"wynagrodzenie netto (útborguð laun)"},
+    {"key":"supplementary_pension","en":"supplementary pension savings","is":"viðbótarlífeyrissparnaður","pl":"dodatkowe oszczędności emerytalne (viðbótarlífeyrissparnaður)"}
+  ]
+}

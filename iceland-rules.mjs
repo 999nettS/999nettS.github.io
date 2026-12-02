@@ -1,12 +1,12 @@
 const RULES={
   2025:{
-    jurisdiction:'Iceland',effectiveFrom:'2025-01-01',effectiveTo:'2025-12-31',reviewed:'2026-09-27',
+    jurisdiction:'Iceland',effectiveFrom:'2025-01-01',effectiveTo:'2025-12-31',reviewed:'2026-10-24',
     tax:{brackets:[{upTo:472005,rate:.3149},{upTo:1325127,rate:.3799},{upTo:null,rate:.4629}],monthlyCredit:68691,source:'https://www.skatturinn.is/english/individuals/key-rates-and-amounts'},
     pension:{employeeRate:.04,employerRate:.115,source:'https://www.lifeyrismal.is/en/qa/payments-into-a-pension-fund'},
     unions:{vr:{rate:.007,source:'https://www.vr.is/en/about-vr/membership-fee-and-membership/'}}
   },
   2026:{
-    jurisdiction:'Iceland',effectiveFrom:'2026-01-01',effectiveTo:'2026-12-31',reviewed:'2026-09-27',
+    jurisdiction:'Iceland',effectiveFrom:'2026-01-01',effectiveTo:'2026-12-31',reviewed:'2026-10-24',
     tax:{brackets:[{upTo:498122,rate:.3149},{upTo:1398450,rate:.3799},{upTo:null,rate:.4629}],monthlyCredit:72492,source:'https://www.skatturinn.is/english/individuals/tax-brackets/2026'},
     pension:{employeeRate:.04,employerRate:.115,source:'https://www.lifeyrismal.is/en/qa/payments-into-a-pension-fund'},
     unions:{vr:{rate:.007,source:'https://www.vr.is/media/rvoloaou/vr-agm-2026-vefur.pdf'}}
