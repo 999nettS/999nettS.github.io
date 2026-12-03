@@ -29,6 +29,8 @@ function runAdvisor(status,audit,focus='release'){
   for(const item of audit.results.filter(value=>!value.ok)){
     const action=item.failure_kind==='baseline-mismatch'
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
+      :item.failure_kind==='tax-source'
+      ?'Check the published withholding figures against Skatturinn and restore the official source link before rerunning the audit.'
       :item.failure_kind==='tax-year'
       ?'Verify official rates for the current tax year, update the source data and calculator tests, then rerun the audit.'
       :item.failure_kind==='redirect'
@@ -265,9 +267,14 @@ function validateResource(asset,source){
     const data=JSON.parse(source);
     if(asset==='data/rates.json'){
       const ok=data.jurisdiction==='Iceland'&&Number.isInteger(data.year)
-        &&Array.isArray(data.withholding_tax?.brackets)&&data.withholding_tax.brackets.length>=3
-        &&/^https:\/\//.test(data.withholding_tax?.source_url||'');
-      if(!ok)return {ok:false,details:'Rates schema or official source is incomplete'};
+        &&Array.isArray(data.withholding_tax?.brackets)&&data.withholding_tax.brackets.length>=3;
+      if(!ok)return {ok:false,details:'Rates schema is incomplete'};
+      let sourceUrl;
+      try{sourceUrl=new URL(data.withholding_tax.source_url)}catch{}
+      if(sourceUrl?.protocol!=='https:'||sourceUrl.port||sourceUrl.username||sourceUrl.password
+          ||!['skatturinn.is','www.skatturinn.is'].includes(sourceUrl.hostname)){
+        return {ok:false,failure_kind:'tax-source',details:'The withholding rates need a direct HTTPS link on Skatturinn’s official domain.'};
+      }
       const currentYear=new Date(Date.now()).getUTCFullYear();
       if(data.year!==currentYear)return {ok:false,failure_kind:'tax-year',
         details:`Rates are for ${data.year}. The current tax year is ${currentYear}.`};
