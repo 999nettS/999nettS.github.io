@@ -29,6 +29,8 @@ function runAdvisor(status,audit,focus='release'){
   for(const item of audit.results.filter(value=>!value.ok)){
     const action=item.failure_kind==='baseline-mismatch'
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
+      :item.failure_kind==='tax-year'
+      ?'Verify official rates for the current tax year, update the source data and calculator tests, then rerun the audit.'
       :item.failure_kind==='redirect'
       ?'Correct the hosting redirect so this resource is served directly from the expected URL, then rerun the website worker.'
       :item.retry_after_ms>0
@@ -174,6 +176,7 @@ async function runLiveAudit(assets){
           const validation=validateResource(asset,source);
           ok=validation.ok;
           details=validation.details;
+          failure_kind=validation.failure_kind||'';
           if(ok&&(asset==='data/watch.json'||asset==='data/source-baselines.json')){
             sourceRecords.set(asset,JSON.parse(source));
           }
@@ -260,7 +263,16 @@ function validateResource(asset,source){
   if(required[asset]){const missing=required[asset].filter(marker=>!source.includes(marker));return missing.length?{ok:false,details:`Missing required marker: ${missing.join(', ')}`}:{ok:true,details:`Structure verified (${required[asset].length} checks)`}}
   try{
     const data=JSON.parse(source);
-    if(asset==='data/rates.json'){const ok=data.jurisdiction==='Iceland'&&Number.isInteger(data.year)&&Array.isArray(data.withholding_tax?.brackets)&&data.withholding_tax.brackets.length>=3&&/^https:\/\//.test(data.withholding_tax?.source_url||'');return {ok,details:ok?'Rates schema and official source verified':'Rates schema or official source is incomplete'}}
+    if(asset==='data/rates.json'){
+      const ok=data.jurisdiction==='Iceland'&&Number.isInteger(data.year)
+        &&Array.isArray(data.withholding_tax?.brackets)&&data.withholding_tax.brackets.length>=3
+        &&/^https:\/\//.test(data.withholding_tax?.source_url||'');
+      if(!ok)return {ok:false,details:'Rates schema or official source is incomplete'};
+      const currentYear=new Date(Date.now()).getUTCFullYear();
+      if(data.year!==currentYear)return {ok:false,failure_kind:'tax-year',
+        details:`Rates are for ${data.year}. The current tax year is ${currentYear}.`};
+      return {ok:true,details:'Current-year rates schema and official source verified'};
+    }
     if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} official monitoring sources verified`:'Official source registry is incomplete'}}
     if(asset==='data/source-baselines.json'){const values=Object.entries(data);const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&/^https:\/\//.test(item.url||''));return {ok,details:ok?`${values.length} approved change baselines verified`:'Monitoring baselines are incomplete'}}
     if(asset==='data/quality-status.json'){
