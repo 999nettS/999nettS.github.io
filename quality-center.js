@@ -54,8 +54,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     renderAutomationStatus();
     automationTimer=setTimeout(()=>runAutomatedAudit(retryFailed?'automatic failure retry':'scheduled',retryFailed),safeDelay);
   }
-  function hostCooldownRemaining(){
-    const now=Date.now();
+  function hostCooldownRemaining(now=Date.now()){
     const remaining=[localHostRetryAt,storedAutomation()?.host_retry_at]
       .map(value=>Number.isFinite(value)?value-now:0)
       .filter(value=>value>0&&value<=86400000);
@@ -305,8 +304,11 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
             :`Follow-up check recovered ${liveAudit.recovered_across_runs.length} previously failed resources.`,'pass');
         }
         text('browser-worker-status',liveAudit.summary||'Embedded worker returned an invalid response.');text('worker-run-meta',`${new Date(liveAudit.completed_at).toLocaleTimeString()} · ${liveAudit.duration_ms} ms · ${liveAudit.failed} failed · ${liveAudit.recovered_on_retry||0} recovered`);if(retryButton)retryButton.disabled=liveAudit.failed<1;
-        const hostDelay=Math.max(0,...liveAudit.results.map(item=>item.retry_after_ms||0));
-        localHostRetryAt=hostDelay?Date.now()+hostDelay:0;
+        const now=Date.now();
+        const freshHostDelays=message.results.map(item=>item.retry_after_ms)
+          .filter(delay=>Number.isFinite(delay)&&delay>0&&delay<=86400000);
+        const hostDelay=Math.max(hostCooldownRemaining(now),...freshHostDelays);
+        localHostRetryAt=hostDelay?now+hostDelay:0;
         nexQualityStorage.setItem(AUTOMATION_STORAGE_KEY,JSON.stringify({
           completed_at:Date.parse(liveAudit.completed_at),failed:liveAudit.failed,
           recovered_on_retry:liveAudit.recovered_on_retry||0,
