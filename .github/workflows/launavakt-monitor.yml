@@ -32,7 +32,13 @@ jobs:
               }
             }
           }
-          const read = async file => JSON.parse(await fetchChecked(base + file));
+          async function read(file) {
+            try {
+              return JSON.parse(await fetchChecked(base + file));
+            } catch (error) {
+              throw new Error('Cannot verify monitor configuration ' + file + ': ' + error.message);
+            }
+          }
           const [rates, sources, baselines] = await Promise.all([
             read('data/rates.json'), read('data/watch.json'), read('data/source-baselines.json')
           ]);
