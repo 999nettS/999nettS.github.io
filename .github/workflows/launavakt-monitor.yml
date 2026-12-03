@@ -65,7 +65,13 @@ jobs:
                 (text.match(new RegExp(pattern, 'giu')) || [])
                   .map(value => value.replace(/\s+/g, ' ').trim().toLowerCase()));
               const fingerprint = createHash('sha256').update([...new Set(values)].sort().join('\n')).digest('hex');
-              if (fingerprint !== baselines[source.id]?.fingerprint) throw new Error('Official baseline changed');
+              const baseline = baselines?.[source.id];
+              const normalize = value => typeof value === 'string' ? value.replace(/\/$/, '') : '';
+              if (baseline?.id !== source.id || normalize(baseline.url) !== normalize(source.url)
+                  || !/^[a-f0-9]{64}$/.test(baseline.fingerprint || '')) {
+                throw new Error('Approved baseline missing or bound to a different URL');
+              }
+              if (fingerprint !== baseline.fingerprint) throw new Error('Official baseline changed');
             }
           }]);
           for (const page of ['app.html', 'payslip-check.html', 'pension-check.html', 'take-home-calculator.html', 'quality-center.html']) {
