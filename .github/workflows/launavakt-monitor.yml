@@ -18,6 +18,13 @@ jobs:
           node --input-type=module <<'JS'
           import { createHash } from 'node:crypto';
           const base = 'https://999netts.github.io/';
+          const draftPush = process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF !== 'refs/heads/main';
+          const revision = process.env.GITHUB_SHA;
+          if (draftPush && !/^[a-f0-9]{40}$/.test(revision || '')) throw new Error('Draft push requires a valid commit SHA');
+          const configurationBase = draftPush
+            ? 'https://raw.githubusercontent.com/999nettS/999nettS.github.io/' + revision + '/'
+            : base;
+          console.log(draftPush ? 'Checking committed draft configuration and live pages' : 'Checking deployed configuration and live pages');
           async function fetchChecked(url) {
             for (let attempt = 0; ; attempt++) {
               try {
@@ -34,7 +41,7 @@ jobs:
           }
           async function read(file) {
             try {
-              return JSON.parse(await fetchChecked(base + file));
+              return JSON.parse(await fetchChecked(configurationBase + file));
             } catch (error) {
               throw new Error('Cannot verify monitor configuration ' + file + ': ' + error.message);
             }
