@@ -1,4 +1,4 @@
-const CACHE='nex-launavakt-free-beta-142';
+const CACHE='nex-launavakt-free-beta-143';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
   '/', '/app.html', '/quality-center.html', '/quality-center.js', '/quality-worker.js', '/work-guide.html', '/payslip-guide.html',

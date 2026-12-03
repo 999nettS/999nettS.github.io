@@ -31,6 +31,10 @@ function runAdvisor(status,audit,focus='release'){
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
       :item.failure_kind==='redirect'
       ?'Correct the hosting redirect so this resource is served directly from the expected URL, then rerun the website worker.'
+      :item.retry_after_ms>0
+      ?'Wait for the host retry window to expire, then rerun the failed resource.'
+      :item.status===429
+      ?'The host is limiting requests. Pause checks briefly, then retry the failed resource.'
       :item.status===0
       ?'Check connectivity and origin availability, then rerun the website worker.'
       :item.status>=500
@@ -153,6 +157,7 @@ async function runLiveAudit(assets){
           headers:{'X-NEX-Live-Audit':'1'}
         });
         status=response.status;
+        if(!response.ok)await response.body?.cancel().catch(()=>{});
         if(response.type==='opaqueredirect'||(status>=300&&status<400)){
           failure_kind='redirect';
           details='Required resource redirects instead of serving the expected file';
