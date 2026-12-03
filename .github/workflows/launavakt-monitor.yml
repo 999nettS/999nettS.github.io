@@ -41,6 +41,33 @@ jobs:
               target = new URL(location, target);
             }
           }
+          const MAX_BODY_BYTES = 4 * 1024 * 1024;
+          async function readBounded(response) {
+            const oversized = Object.assign(new Error('Response exceeded 4 MiB'), { permanent: true });
+            if (Number(response.headers.get('content-length')) > MAX_BODY_BYTES) {
+              await response.body?.cancel();
+              throw oversized;
+            }
+            if (!response.body) return '';
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let bytes = 0;
+            let text = '';
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) return text + decoder.decode();
+                bytes += value.byteLength;
+                if (bytes > MAX_BODY_BYTES) {
+                  await reader.cancel();
+                  throw oversized;
+                }
+                text += decoder.decode(value, { stream: true });
+              }
+            } finally {
+              reader.releaseLock();
+            }
+          }
           async function fetchChecked(url) {
             for (let attempt = 0; ; attempt++) {
               try {
@@ -49,9 +76,9 @@ jobs:
                   await response.body?.cancel();
                   throw new Error('HTTP ' + response.status);
                 }
-                return await response.text();
+                return await readBounded(response);
               } catch (error) {
-                if (attempt === 2) throw error;
+                if (attempt === 2 || error.permanent) throw error;
                 await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
               }
             }
@@ -65,6 +92,14 @@ jobs:
             } });
           }), /Unexpected redirect/);
           assert.deepEqual(contacted, ['https://official.test/', 'https://official.test/same-domain']);
+          let cancelled = false;
+          const oversizedResponse = new Response(new ReadableStream({
+            start(controller) { controller.enqueue(new Uint8Array(MAX_BODY_BYTES + 1)); },
+            cancel() { cancelled = true; }
+          }));
+          await assert.rejects(readBounded(oversizedResponse), /Response exceeded 4 MiB/);
+          assert.equal(cancelled, true);
+          console.log('Monitor redirect and response-limit self-tests passed');
           async function read(file) {
             try {
               return JSON.parse(await fetchChecked(configurationBase + file));
@@ -118,4 +153,5 @@ jobs:
           results.forEach((result, i) => console.log(checks[i][0], result.status === 'fulfilled' ? 'PASS' : result.reason.message));
           if (results.some(result => result.status === 'rejected')) process.exitCode = 1;
           JS
+
 
