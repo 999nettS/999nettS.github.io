@@ -175,6 +175,25 @@ jobs:
           assert.throws(() => verifyOfficialUrl('https://www.skatturinn.is@example.test/'), /Unapproved/);
           assert.throws(() => verifyOfficialUrl('https://www.skatturinn.is.example.test/'), /Unapproved/);
           verifyOfficialUrl('https://www.skatturinn.is/');
+          function verifySourceRules(source) {
+            const validTerm = value => typeof value === 'string' && value.trim().length > 0;
+            const terms = source.must_contain;
+            if (!Array.isArray(terms) || !terms.length || !terms.every(group =>
+              Array.isArray(group) ? group.length > 0 && group.every(validTerm) : validTerm(group))) {
+              throw new Error('Missing or invalid required terms');
+            }
+            const patterns = source.fingerprint_patterns;
+            if (patterns === undefined) return;
+            if (!Array.isArray(patterns) || !patterns.every(validTerm)) throw new Error('Invalid fingerprint patterns');
+            for (const pattern of patterns) {
+              let compiled;
+              try { compiled = new RegExp(pattern, 'iu'); } catch {}
+              if (!compiled || compiled.test('')) throw new Error('Invalid fingerprint pattern');
+            }
+          }
+          assert.throws(() => verifySourceRules({ must_contain: [[]] }), /invalid required terms/);
+          assert.throws(() => verifySourceRules({ must_contain: ['rate'], fingerprint_patterns: ['.*'] }), /Invalid fingerprint/);
+          assert.throws(() => verifySourceRules({ must_contain: ['rate'], fingerprint_patterns: ['['] }), /Invalid fingerprint/);
           const sourceIds = new Set();
           for (const source of sources) {
             if (typeof source?.id !== 'string' || !/^[a-z0-9_-]+$/i.test(source.id)) {
@@ -183,6 +202,7 @@ jobs:
             if (sourceIds.has(source.id)) throw new Error('Duplicate official source ID: ' + source.id);
             try {
               verifyOfficialUrl(source.url);
+              verifySourceRules(source);
             } catch (error) {
               throw new Error(source.id + ': ' + error.message);
             }
