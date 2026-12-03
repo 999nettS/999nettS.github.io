@@ -250,6 +250,19 @@ function cleanHttpsLink(value){
   }catch{return null}
 }
 
+function validSourceRules(source){
+  const validTerm=value=>typeof value==='string'&&value.trim().length>0;
+  const terms=source.must_contain;
+  if(!Array.isArray(terms)||!terms.length||!terms.every(group=>
+    Array.isArray(group)?group.length>0&&group.every(validTerm):validTerm(group)))return false;
+  const patterns=source.fingerprint_patterns;
+  if(patterns===undefined)return true;
+  return Array.isArray(patterns)&&patterns.every(pattern=>{
+    if(!validTerm(pattern))return false;
+    try{return !new RegExp(pattern,'iu').test('')}catch{return false}
+  });
+}
+
 function validateResource(asset,source){
   if(typeof source!=='string'||source.length<2)return {ok:false,details:'Resource content is empty'};
   const required={
@@ -306,7 +319,12 @@ function validateResource(asset,source){
       }
       return {ok:true,details:'Current-year rates file and source URL format checked'};
     }
-    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&/^[a-z0-9_-]+$/i.test(item.id)&&typeof item.label==='string'&&item.label.trim()&&cleanHttpsLink(item.url)&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete'}}
+    if(asset==='data/watch.json'){
+      const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length
+        &&data.every(item=>typeof item?.id==='string'&&/^[a-z0-9_-]+$/i.test(item.id)
+          &&typeof item.label==='string'&&item.label.trim()&&cleanHttpsLink(item.url)&&validSourceRules(item));
+      return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete or has invalid matching rules'};
+    }
     if(asset==='data/source-baselines.json'){const values=data&&typeof data==='object'&&!Array.isArray(data)?Object.entries(data):[];const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&cleanHttpsLink(item.url));return {ok,details:ok?`${values.length} stored baseline records checked`:'Monitoring baselines are incomplete'}}
     if(asset==='data/quality-status.json'){
       const ok=validAuditStatus(data)&&data.worker==='embedded-browser'&&data.publication==='review-required';
