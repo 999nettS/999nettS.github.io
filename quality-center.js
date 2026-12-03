@@ -11,6 +11,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   let waitingForOtherTab=false;
   let auditLocksUnavailable=false;
   let automaticLockPending=false;
+  let localHostRetryAt=0;
   const AUTOMATION_INTERVAL_MS=15*60*1000,AUTOMATION_RETRY_MS=60*1000,MAX_AUTOMATIC_FAILURE_RETRIES=2,AUTOMATION_STORAGE_KEY='nex-quality-last-run',AUTOMATION_SNAPSHOT_KEY='nex-quality-integrity-snapshot';
   const requiredAssets=['app.html','payslip-check.html','pension-check.html','work-guide.html','take-home-calculator.html','privacy.html','terms.html','nav.js','style.css','calculator.js','calculator-core.mjs','iceland-rules.mjs','payslip-evidence.mjs','pension-evidence.mjs','pension-comparison.mjs','document-check.mjs','document-intake-core.mjs','document-security-core.mjs','official-routing.mjs','data/rates.json','data/watch.json','data/source-baselines.json','data/quality-status.json','manifest.webmanifest','sw.js'];
   const focusNames={release:'Release readiness',privacy:'Privacy + security',accuracy:'Official-source accuracy',mobile:'Mobile + offline'};
@@ -54,9 +55,11 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     automationTimer=setTimeout(()=>runAutomatedAudit(retryFailed?'automatic failure retry':'scheduled',retryFailed),safeDelay);
   }
   function hostCooldownRemaining(){
-    const cooldown=storedAutomation()?.host_retry_at;
-    const remaining=Number.isFinite(cooldown)?cooldown-Date.now():0;
-    return remaining>0&&remaining<=86400000?remaining:0;
+    const now=Date.now();
+    const remaining=[localHostRetryAt,storedAutomation()?.host_retry_at]
+      .map(value=>Number.isFinite(value)?value-now:0)
+      .filter(value=>value>0&&value<=86400000);
+    return Math.max(0,...remaining);
   }
   function runAutomatedAudit(reason='scheduled',retryFailed=false){
     if(automaticLockPending)return;
@@ -210,6 +213,16 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     const button=byId('run-live-audit'),progress=byId('live-audit-progress'),agent=byId('ask-agent');
     if(!button||!progress||!('Worker' in window)){text('browser-worker-status','Embedded browser worker is not supported here.');release();return;}
     if(automated&&activeWorker){scheduleAutomatedAudit(AUTOMATION_RETRY_MS);release();return}
+    const cooldown=hostCooldownRemaining();
+    if(cooldown){
+      const seconds=Math.ceil(cooldown/1000);
+      if(!automated)text('browser-worker-status',isIcelandic()
+        ?`Hýsingin bað um bið. Reyndu aftur eftir ${seconds} sekúndur.`
+        :`The host requested a pause. Try again in ${seconds} seconds.`);
+      scheduleAutomatedAudit(cooldown,retryOnly||Boolean(liveAudit?.failed));
+      release();
+      return;
+    }
     const sourcePair=['data/watch.json','data/source-baselines.json'];
     if(retryOnly&&sourcePair.some(asset=>assets.includes(asset))){
       assets=[...new Set([...assets,...sourcePair])];
@@ -293,10 +306,11 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         }
         text('browser-worker-status',liveAudit.summary||'Embedded worker returned an invalid response.');text('worker-run-meta',`${new Date(liveAudit.completed_at).toLocaleTimeString()} · ${liveAudit.duration_ms} ms · ${liveAudit.failed} failed · ${liveAudit.recovered_on_retry||0} recovered`);if(retryButton)retryButton.disabled=liveAudit.failed<1;
         const hostDelay=Math.max(0,...liveAudit.results.map(item=>item.retry_after_ms||0));
+        localHostRetryAt=hostDelay?Date.now()+hostDelay:0;
         nexQualityStorage.setItem(AUTOMATION_STORAGE_KEY,JSON.stringify({
           completed_at:Date.parse(liveAudit.completed_at),failed:liveAudit.failed,
           recovered_on_retry:liveAudit.recovered_on_retry||0,
-          ...(hostDelay?{host_retry_at:Date.now()+hostDelay}:{})
+          ...(hostDelay?{host_retry_at:localHostRetryAt}:{})
         }));
         saveAuditSnapshot(liveAudit);
         if(liveAudit.failed&&automaticFailureRetries<MAX_AUTOMATIC_FAILURE_RETRIES){
