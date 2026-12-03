@@ -133,9 +133,32 @@ jobs:
           const [rates, sources, baselines] = await Promise.all([
             read('data/rates.json'), read('data/watch.json'), read('data/source-baselines.json')
           ]);
-          if (!Number.isInteger(rates?.year)) throw new Error('data/rates.json is missing a valid tax year');
+          function verifyRates(rates, year) {
+            if (rates?.jurisdiction !== 'Iceland' || !Number.isInteger(rates.year)) {
+              throw new Error('data/rates.json is missing a valid jurisdiction or tax year');
+            }
+            if (rates.year !== year) throw new Error('Published tax year ' + rates.year + ' requires review for ' + year);
+            const bands = rates.withholding_tax?.brackets;
+            const validBands = Array.isArray(bands) && bands.length >= 3 && bands.every((band, index) => {
+              const last = index === bands.length - 1;
+              return Number.isSafeInteger(band?.from) && band.from === (index ? bands[index - 1]?.to : 0)
+                && Number.isFinite(band.rate) && band.rate >= 0 && band.rate <= 1
+                && (last ? band.to === null : Number.isSafeInteger(band.to) && band.to > band.from);
+            });
+            const validRate = value => Number.isFinite(value) && value >= 0 && value <= 1;
+            const credit = rates.personal_tax_credit?.monthly;
+            if (!validBands || !Number.isSafeInteger(credit) || credit < 0
+                || !validRate(rates.mandatory_pension?.employer_rate)
+                || !validRate(rates.supplementary_pension?.typical_employer_match)) {
+              throw new Error('data/rates.json has incomplete or invalid calculator values');
+            }
+          }
           const year = new Date().getUTCFullYear();
-          if (rates.year !== year) throw new Error('Published tax year ' + rates.year + ' requires review for ' + year);
+          verifyRates(rates, year);
+          const damagedRates = structuredClone(rates);
+          damagedRates.withholding_tax.brackets[1].from++;
+          assert.throws(() => verifyRates(damagedRates, year), /invalid calculator values/);
+          console.log('Published calculator values and malformed-bracket self-test passed');
           if (!Array.isArray(sources) || !sources.length) throw new Error('Source registry is empty');
           const sourceIds = new Set();
           for (const source of sources) {
