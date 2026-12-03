@@ -242,6 +242,14 @@ function fingerprintSource(source){
   return(hash>>>0).toString(16).padStart(8,'0');
 }
 
+function cleanHttpsLink(value){
+  if(typeof value!=='string')return null;
+  try{
+    const url=new URL(value);
+    return url.protocol==='https:'&&!url.port&&!url.username&&!url.password?url:null;
+  }catch{return null}
+}
+
 function validateResource(asset,source){
   if(typeof source!=='string'||source.length<2)return {ok:false,details:'Resource content is empty'};
   const required={
@@ -282,10 +290,8 @@ function validateResource(asset,source){
       });
       if(!validBrackets)return {ok:false,failure_kind:'tax-brackets',
         details:'Withholding bands must cover income from zero without gaps or overlaps, with valid rates and an open final band.'};
-      let sourceUrl;
-      try{sourceUrl=new URL(data.withholding_tax.source_url)}catch{}
-      if(sourceUrl?.protocol!=='https:'||sourceUrl.port||sourceUrl.username||sourceUrl.password
-          ||!['skatturinn.is','www.skatturinn.is'].includes(sourceUrl.hostname)){
+      const sourceUrl=cleanHttpsLink(data.withholding_tax.source_url);
+      if(!sourceUrl||!['skatturinn.is','www.skatturinn.is'].includes(sourceUrl.hostname)){
         return {ok:false,failure_kind:'tax-source',details:'The withholding rates need a direct HTTPS link on Skatturinn’s official domain.'};
       }
       const currentYear=new Date(Date.now()).getUTCFullYear();
@@ -300,8 +306,8 @@ function validateResource(asset,source){
       }
       return {ok:true,details:'Current-year rates file and source URL format checked'};
     }
-    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete'}}
-    if(asset==='data/source-baselines.json'){const values=Object.entries(data);const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&/^https:\/\//.test(item.url||''));return {ok,details:ok?`${values.length} stored baseline records checked`:'Monitoring baselines are incomplete'}}
+    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&/^[a-z0-9_-]+$/i.test(item.id)&&typeof item.label==='string'&&item.label.trim()&&cleanHttpsLink(item.url)&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete'}}
+    if(asset==='data/source-baselines.json'){const values=data&&typeof data==='object'&&!Array.isArray(data)?Object.entries(data):[];const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&cleanHttpsLink(item.url));return {ok,details:ok?`${values.length} stored baseline records checked`:'Monitoring baselines are incomplete'}}
     if(asset==='data/quality-status.json'){
       const ok=validAuditStatus(data)&&data.worker==='embedded-browser'&&data.publication==='review-required';
       return {ok,details:ok?'Audit metadata and human review gate verified':'Audit metadata or review gate is invalid'};

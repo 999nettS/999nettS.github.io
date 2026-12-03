@@ -150,10 +150,17 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       const watch=await watchResponse.json(),baselines=await baselineResponse.json();
       if(sourceCoverageRequest!==request)return;
       if(!Array.isArray(watch)||watch.length<1
-        ||watch.some(item=>!item?.id||!item.label||!/^https:\/\//.test(item.url))
-        ||new Set(watch.map(item=>item.id)).size!==watch.length)throw Error('invalid source registry');
+        ||watch.some(item=>typeof item?.id!=='string'||!/^[a-z0-9_-]+$/i.test(item.id)
+          ||typeof item.label!=='string'||!item.label.trim()||typeof item.url!=='string')
+        ||new Set(watch.map(item=>item.id)).size!==watch.length
+        ||!baselines||typeof baselines!=='object'||Array.isArray(baselines))throw Error('invalid source configuration');
+      const links=watch.map(item=>{
+        const url=new URL(item.url);
+        if(url.protocol!=='https:'||url.username||url.password||url.port)throw Error('invalid source link');
+        return url.href;
+      });
       let approved=0,needsBaseline=0;
-      watch.forEach(item=>{
+      watch.forEach((item,index)=>{
         const baseline=baselines?.[item.id];
         const hasBaseline=baseline?.id===item.id&&typeof baseline.url==='string'
           &&baseline.url.replace(/\/$/,'')===item.url.replace(/\/$/,'')
@@ -162,7 +169,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         if(hasBaseline)approved+=1;
         const missingBaseline=!hasBaseline&&Array.isArray(item.fingerprint_patterns)&&item.fingerprint_patterns.length>0;
         if(missingBaseline)needsBaseline+=1;
-        link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=item.label;
+        link.href=links[index];link.target='_blank';link.rel='noopener noreferrer';link.textContent=item.label;
         state.textContent=hasBaseline
           ?(isIcelandic()?'Samþykkt viðmið':'Approved baseline')
           :missingBaseline?(isIcelandic()?'Viðmið vantar':'Baseline required')
