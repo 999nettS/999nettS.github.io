@@ -42,7 +42,9 @@ jobs:
           const [rates, sources, baselines] = await Promise.all([
             read('data/rates.json'), read('data/watch.json'), read('data/source-baselines.json')
           ]);
-          if (rates.year !== new Date().getUTCFullYear()) throw new Error('Tax year requires review');
+          if (!Number.isInteger(rates?.year)) throw new Error('data/rates.json is missing a valid tax year');
+          const year = new Date().getUTCFullYear();
+          if (rates.year !== year) throw new Error('Published tax year ' + rates.year + ' requires review for ' + year);
           if (!Array.isArray(sources) || !sources.length) throw new Error('Source registry is empty');
           const sourceIds = new Set();
           for (const source of sources) {
