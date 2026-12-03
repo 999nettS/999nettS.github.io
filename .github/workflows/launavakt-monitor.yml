@@ -44,6 +44,14 @@ jobs:
           ]);
           if (rates.year !== new Date().getUTCFullYear()) throw new Error('Tax year requires review');
           if (!Array.isArray(sources) || !sources.length) throw new Error('Source registry is empty');
+          const sourceIds = new Set();
+          for (const source of sources) {
+            if (typeof source?.id !== 'string' || !/^[a-z0-9_-]+$/i.test(source.id)) {
+              throw new Error('Official source registry contains an invalid ID');
+            }
+            if (sourceIds.has(source.id)) throw new Error('Duplicate official source ID: ' + source.id);
+            sourceIds.add(source.id);
+          }
           const checks = sources.map(source => [source.id, async () => {
             const body = await fetchChecked(source.url);
             const text = body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
