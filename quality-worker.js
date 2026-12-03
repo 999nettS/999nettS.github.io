@@ -104,7 +104,7 @@ function runAdvisor(status,audit,focus='release'){
     verified:[`${passedAssets}/${audit.checked} requested website resources passed their configured checks.`,`${completeGroups}/${Object.keys(coverage).length} release evidence areas are complete.`,statusFresh?'The bundled audit is inside its eight-day freshness window.':'The bundled audit is not current.',liveFresh?'The live browser evidence is inside its one-hour freshness window.':'The live browser evidence is not current.'],
     uncertainties:[
       'This browser review does not decide whether an individual payslip, tax result, union entitlement, or pension statement is legally or financially correct.',
-      'A passing structure check does not prove that every sentence on an external official page is unchanged.',
+      'The browser checked the site’s source configuration. Use the scheduled monitor report for checks against external official sources.',
       focus==='mobile'?'Physical-device Safari behavior still requires a human device check.':'Customer document layouts and device-specific behavior still require representative scenario checks.'
     ],
     observations:[...(recoveredAcrossRuns.length?[`Recovered in a follow-up audit: ${recoveredAcrossRuns.join(', ')}.`]:[]),...(retriedAssets.length?[`${retriedAssets.length} resource${retriedAssets.length===1?'':'s'} recovered on retry: ${retriedAssets.join(', ')}.`]:[]),...(slowAssets.length?[`${slowAssets.length} resource${slowAssets.length===1?' was':'s were'} slow (3 seconds or more): ${slowAssets.join(', ')}.`]:[]),...(audit.failed?[`${audit.failed} resource${audit.failed===1?'':'s'} failed and must remain blocked.`]:['No requested website resource failed.'])],
@@ -271,10 +271,10 @@ function validateResource(asset,source){
       const currentYear=new Date(Date.now()).getUTCFullYear();
       if(data.year!==currentYear)return {ok:false,failure_kind:'tax-year',
         details:`Rates are for ${data.year}. The current tax year is ${currentYear}.`};
-      return {ok:true,details:'Current-year rates schema and official source verified'};
+      return {ok:true,details:'Current-year rates file and source URL format checked'};
     }
-    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} official monitoring sources verified`:'Official source registry is incomplete'}}
-    if(asset==='data/source-baselines.json'){const values=Object.entries(data);const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&/^https:\/\//.test(item.url||''));return {ok,details:ok?`${values.length} approved change baselines verified`:'Monitoring baselines are incomplete'}}
+    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete'}}
+    if(asset==='data/source-baselines.json'){const values=Object.entries(data);const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&/^https:\/\//.test(item.url||''));return {ok,details:ok?`${values.length} stored baseline records checked`:'Monitoring baselines are incomplete'}}
     if(asset==='data/quality-status.json'){
       const ok=validAuditStatus(data)&&data.worker==='embedded-browser'&&data.publication==='review-required';
       return {ok,details:ok?'Audit metadata and human review gate verified':'Audit metadata or review gate is invalid'};
