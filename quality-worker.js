@@ -1,10 +1,17 @@
+function validAuditStatus(value){
+  return Boolean(value)&&Number.isFinite(value.score)&&value.score>=0&&value.score<=100
+    &&Number.isInteger(value.pages_checked)&&value.pages_checked>=0&&value.pages_checked<=1000
+    &&Number.isInteger(value.findings_count)&&value.findings_count>=0
+    &&Number.isInteger(value.critical_count)&&value.critical_count>=0&&value.critical_count<=value.findings_count
+    &&typeof value.checked_at==='string';
+}
+
 self.addEventListener('message',event=>{
   if(event.data?.type==='live-audit')return runLiveAudit(event.data.assets);
   if(event.data?.type==='advisor-review')return runAdvisor(event.data.status,event.data.audit,event.data.focus);
   if(event.data?.type!=='audit-status')return;
   const value=event.data.status;
-  const valid=value&&Number.isFinite(value.score)&&Number.isInteger(value.pages_checked)&&Number.isInteger(value.findings_count)&&Number.isInteger(value.critical_count)&&typeof value.checked_at==='string';
-  if(!valid){self.postMessage({ok:false,level:'error',summary:'The embedded audit record is invalid.'});return;}
+  if(!validAuditStatus(value)){self.postMessage({ok:false,level:'error',summary:'The embedded audit record is invalid.'});return;}
   const checked=new Date(value.checked_at),ageHours=(Date.now()-checked.getTime())/3600000;
   const checks={valid_timestamp:Number.isFinite(ageHours)&&ageHours>=0,fresh_audit:Number.isFinite(ageHours)&&ageHours>=0&&ageHours<=192,website_worker:value.worker==='embedded-browser',no_critical_findings:value.critical_count===0,passing_score:value.score>=90,pages_covered:value.pages_checked>=20,review_gate:value.publication==='review-required'};
   const ok=Object.values(checks).every(Boolean);
@@ -13,22 +20,47 @@ self.addEventListener('message',event=>{
 
 function runAdvisor(status,audit,focus='release'){
   const allowedFocus=new Set(['release','privacy','accuracy','mobile']);
-  const validStatus=status&&Number.isFinite(status.score)&&status.score>=0&&status.score<=100&&Number.isInteger(status.pages_checked)&&status.pages_checked>=0&&status.pages_checked<=1000&&Number.isInteger(status.findings_count)&&status.findings_count>=0&&Number.isInteger(status.critical_count)&&status.critical_count>=0&&status.critical_count<=status.findings_count&&typeof status.checked_at==='string';
-  const validAudit=audit&&Number.isInteger(audit.checked)&&audit.checked>=0&&audit.checked<=24&&Number.isInteger(audit.failed)&&audit.failed>=0&&audit.failed<=audit.checked&&(!('recovered_on_retry'in audit)||(Number.isInteger(audit.recovered_on_retry)&&audit.recovered_on_retry>=0&&audit.recovered_on_retry<=audit.checked))&&Array.isArray(audit.results)&&audit.results.length===audit.checked&&audit.results.every(item=>item&&typeof item.asset==='string'&&/^[a-z0-9][a-z0-9._/-]*$/i.test(item.asset)&&typeof item.ok==='boolean'&&Number.isInteger(item.status)&&item.status>=0&&item.status<=599&&(!('details'in item)||(typeof item.details==='string'&&item.details.length<=500))&&(!('attempts'in item)||(Number.isInteger(item.attempts)&&item.attempts>=1&&item.attempts<=2))&&(!('duration_ms'in item)||(Number.isInteger(item.duration_ms)&&item.duration_ms>=0&&item.duration_ms<=12000))&&(!('fingerprint'in item)||(typeof item.fingerprint==='string'&&/^[a-f0-9]{8}$/.test(item.fingerprint)))&&(!('source_bytes'in item)||(Number.isInteger(item.source_bytes)&&item.source_bytes>=0&&item.source_bytes<=10000000)))&&audit.failed===audit.results.filter(item=>!item.ok).length&&(!('recovered_on_retry'in audit)||audit.recovered_on_retry===audit.results.filter(item=>item.ok&&item.attempts>1).length);
-  if(!validStatus||!validAudit||!allowedFocus.has(focus)){self.postMessage({type:'advisor-complete',ok:false,focus:allowedFocus.has(focus)?focus:'invalid',recommendations:[],summary:'Advisor rejected invalid or incomplete worker evidence.'});return;}
+  const validAudit=audit&&Number.isInteger(audit.checked)&&audit.checked>=0&&audit.checked<=25&&Number.isInteger(audit.failed)&&audit.failed>=0&&audit.failed<=audit.checked&&(!('recovered_on_retry'in audit)||(Number.isInteger(audit.recovered_on_retry)&&audit.recovered_on_retry>=0&&audit.recovered_on_retry<=audit.checked))&&Array.isArray(audit.results)&&audit.results.length===audit.checked&&audit.results.every(item=>item&&typeof item.asset==='string'&&/^[a-z0-9][a-z0-9._/-]*$/i.test(item.asset)&&typeof item.ok==='boolean'&&Number.isInteger(item.status)&&item.status>=0&&item.status<=599&&(!('details'in item)||(typeof item.details==='string'&&item.details.length<=500))&&(!('attempts'in item)||(Number.isInteger(item.attempts)&&item.attempts>=1&&item.attempts<=2))&&(!('duration_ms'in item)||(Number.isInteger(item.duration_ms)&&item.duration_ms>=0&&item.duration_ms<=12000))&&(!('fingerprint'in item)||(typeof item.fingerprint==='string'&&/^[a-f0-9]{8}$/.test(item.fingerprint)))&&(!('source_bytes'in item)||(Number.isInteger(item.source_bytes)&&item.source_bytes>=0&&item.source_bytes<=10000000)))&&audit.failed===audit.results.filter(item=>!item.ok).length&&(!('recovered_on_retry'in audit)||audit.recovered_on_retry===audit.results.filter(item=>item.ok&&item.attempts>1).length);
+  const consistentResults=validAudit
+    &&new Set(audit.results.map(item=>item.asset)).size===audit.results.length
+    &&audit.results.every(item=>!item.ok||(item.status>=200&&item.status<300&&!item.failure_kind));
+  if((status!==null&&!validAuditStatus(status))||!consistentResults||!allowedFocus.has(focus)){self.postMessage({type:'advisor-complete',ok:false,focus:allowedFocus.has(focus)?focus:'invalid',recommendations:[],summary:'Advisor rejected invalid or incomplete worker evidence.'});return;}
   const recommendations=[],issueIds=new Set(),categoryFor=title=>/privacy|security|mask/i.test(title)?'privacy-security':/mobile|offline|interaction/i.test(title)?'experience':/source|rate|fact|watch|baseline/i.test(title)?'official-accuracy':/document|payslip|pension/i.test(title)?'customer-workflow':'release-quality',evidenceFor=title=>{const direct=audit.results.filter(item=>title.includes(item.asset)).map(item=>item.asset);if(direct.length)return direct;if(/privacy|security|mask/i.test(title))return ['privacy.html','terms.html','document-security-core.mjs'];if(/mobile|offline|interaction/i.test(title))return ['style.css','manifest.webmanifest','sw.js'];if(/source|rate|fact|watch|baseline/i.test(title))return ['data/rates.json','data/watch.json','data/source-baselines.json'];if(/document|payslip|pension/i.test(title))return ['payslip-check.html','pension-check.html','document-check.mjs'];return ['data/quality-status.json']},riskFor=priority=>priority==='P0'?'Release could expose a broken or unsafe customer path.':priority==='P1'?'The release decision could rely on incomplete or stale evidence.':'A customer-facing regression could remain undiscovered until manual use.',add=(priority,title,reason,action,doneWhen='A fresh worker or regression run records this check as passing.')=>{const base=(priority+'-'+title).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,72)||'advisor-action';let id=base,index=2;while(issueIds.has(id))id=`${base}-${index++}`;issueIds.add(id);recommendations.push({id,priority,category:categoryFor(title),title,reason,evidence:evidenceFor(title),risk_if_ignored:riskFor(priority),action,done_when:doneWhen})};
-  for(const item of audit.results.filter(value=>!value.ok))add('P0',`Repair ${item.asset}`,String(item.details||`Resource returned status ${item.status||'unavailable'}`).slice(0,180),'Restore the required resource or safety marker, rerun the website worker, and keep publication blocked until it passes.');
-  if(status.critical_count>0)add('P0','Stop release for critical findings',`${status.critical_count} critical audit finding${status.critical_count===1?' is':'s are'} recorded.`,'Resolve every critical finding and rerun the full regression suite.');
-  const ageHours=(Date.now()-new Date(status.checked_at).getTime())/3600000;
-  if(!Number.isFinite(ageHours)||ageHours<0||ageHours>192)add('P1','Refresh stale audit evidence','The bundled audit timestamp is invalid, in the future, or older than eight days.','Create a fresh deterministic audit before any release decision.');
-  const liveCompletedAt=typeof audit.completed_at==='string'?new Date(audit.completed_at):null,liveAgeMinutes=liveCompletedAt?(Date.now()-liveCompletedAt.getTime())/60000:null,liveEvidenceStale=liveCompletedAt&&(!Number.isFinite(liveAgeMinutes)||liveAgeMinutes<0||liveAgeMinutes>60);
+  for(const item of audit.results.filter(value=>!value.ok)){
+    const action=item.failure_kind==='baseline-mismatch'
+      ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
+      :item.failure_kind==='redirect'
+      ?'Correct the hosting redirect so this resource is served directly from the expected URL, then rerun the website worker.'
+      :item.status===0
+      ?'Check connectivity and origin availability, then rerun the website worker.'
+      :item.status>=500
+        ?'Inspect the hosting incident or deployment and rerun the failed resource after service recovers.'
+        :item.status>=400
+          ?'Verify the deployment path and access settings, then rerun the failed resource.'
+          :'Restore the required resource content or safety checks and rerun the website worker.';
+    add('P0',`Repair ${item.asset}`,
+      String(item.details||`Resource returned status ${item.status||'unavailable'}`).slice(0,180),action);
+    if(item.failure_kind==='baseline-mismatch'){
+      recommendations.at(-1).evidence=['data/watch.json','data/source-baselines.json'];
+    }
+  }
+  if(status?.critical_count>0)add('P0','Stop release for critical findings',`${status.critical_count} critical audit finding${status.critical_count===1?' is':'s are'} recorded.`,'Resolve every critical finding and rerun the full regression suite.');
+  if(status&&(status.worker!=='embedded-browser'||status.publication!=='review-required')){
+    add('P0','Restore the review policy','The bundled audit does not identify the website worker and required human review.','Restore the approved publication policy and rebuild the audit record.');
+  }
+  const ageHours=(Date.now()-new Date(status?.checked_at).getTime())/3600000;
+  if(!status)add('P1','Restore bundled audit evidence','The bundled audit could not be loaded. Live check results are available for review.','Restore the bundled audit record and rerun the website check.');
+  else if(!Number.isFinite(ageHours)||ageHours<0||ageHours>192)add('P1','Refresh stale audit evidence','The bundled audit timestamp is invalid, in the future, or older than eight days.','Create a fresh deterministic audit before any release decision.');
+  const liveTimestamp=Date.parse(audit.evidence_since??audit.completed_at);
+  const liveAgeMinutes=(Date.now()-liveTimestamp)/60000;
+  const liveEvidenceStale=!Number.isFinite(liveAgeMinutes)||liveAgeMinutes<0||liveAgeMinutes>60;
   if(liveEvidenceStale)add('P1','Rerun the live website worker','The live browser evidence is invalid, from the future, or older than one hour.','Run all website checks again before relying on this advisor result.');
-  if(status.score<100)add('P1','Restore the quality score',`The current score is ${status.score}/100 with ${status.findings_count} finding${status.findings_count===1?'':'s'}.`,'Review the recorded findings and rerun the audit after fixes.');
-  if(status.pages_checked<20)add('P1','Expand page coverage',`Only ${status.pages_checked} public pages were included.`,'Include every public page in navigation, accessibility, offline and privacy checks.');
+  if(status?.score<100)add('P1','Restore the quality score',`The current score is ${status.score}/100 with ${status.findings_count} finding${status.findings_count===1?'':'s'}.`,'Review the recorded findings and rerun the audit after fixes.');
+  if(status?.pages_checked<20)add('P1','Expand page coverage',`Only ${status.pages_checked} public pages were included.`,'Include every public page in navigation, accessibility, offline and privacy checks.');
   const verified=new Set(audit.results.filter(item=>item.ok).map(item=>item.asset));
   const evidenceGroups={
     journeys:['app.html','payslip-check.html','pension-check.html','work-guide.html','take-home-calculator.html'],
-    calculations:['calculator.js','calculator-core.mjs','iceland-rules.mjs','payslip-evidence.mjs','pension-evidence.mjs'],
+    calculations:['calculator.js','calculator-core.mjs','iceland-rules.mjs','payslip-evidence.mjs','pension-evidence.mjs','pension-comparison.mjs'],
     document_safety:['document-check.mjs','document-intake-core.mjs','document-security-core.mjs','official-routing.mjs'],
     privacy_legal:['privacy.html','terms.html','nav.js','style.css'],
     official_sources:['data/rates.json','data/watch.json','data/source-baselines.json','data/quality-status.json'],
@@ -51,10 +83,16 @@ function runAdvisor(status,audit,focus='release'){
   add('P2',...focusActions[focus]);
   add('P2','Run representative document checks','Static resources passed, but customer document behavior needs scenario evidence.','Retest one payslip and one pension record in English and Icelandic source view.');
   if(focus!=='mobile')add('P2','Complete interaction checks','Automated structure checks do not prove every device interaction works.','Verify mobile layout, keyboard navigation, offline reload, masking, copying and private-data clearing.');
-  const ordered=recommendations.sort((a,b)=>a.priority.localeCompare(b.priority)).slice(0,9),blocking=ordered.filter(item=>item.priority==='P0').length;
-  const counts=Object.fromEntries(['P0','P1','P2'].map(priority=>[priority,ordered.filter(item=>item.priority===priority).length]));
+  const counts=Object.fromEntries(['P0','P1','P2'].map(priority=>[
+    priority,recommendations.filter(item=>item.priority===priority).length
+  ]));
+  const blocking=counts.P0;
+  const ordered=recommendations.sort((a,b)=>a.priority.localeCompare(b.priority)).slice(0,9);
   const completeGroups=Object.values(coverage).filter(group=>group.complete).length,totalEvidence=Object.values(coverage).reduce((sum,group)=>sum+group.total,0),verifiedEvidence=Object.values(coverage).reduce((sum,group)=>sum+group.verified,0),coverageRatio=totalEvidence?verifiedEvidence/totalEvidence:0,statusFresh=Number.isFinite(ageHours)&&ageHours>=0&&ageHours<=192,liveFresh=!liveEvidenceStale,confidence=Math.max(0,Math.min(100,Math.round(coverageRatio*70+(statusFresh?15:0)+(audit.failed===0&&liveFresh?15:0)-(blocking?50:0)))),readiness=blocking?'blocked':completeGroups===Object.keys(coverage).length&&statusFresh&&liveFresh?'review-ready':'evidence-incomplete',decision=blocking?'release-blocked':readiness==='review-ready'?'human-review-required':'evidence-incomplete',decision_reasons=[blocking?`${blocking} release blocker${blocking===1?'':'s'} remain.`:'No P0 release blocker was found.',`${completeGroups}/${Object.keys(coverage).length} evidence areas are complete.`,statusFresh?'Bundled audit is within the freshness window.':'Bundled audit is stale or invalid.',liveFresh?'Live browser evidence is current.':'Live browser evidence must be rerun.'],evidence_summary={verified_assets:verifiedEvidence,required_assets:totalEvidence,failed_assets:audit.failed,bundled_audit_age_hours:Number.isFinite(ageHours)?Math.round(ageHours*10)/10:null,live_audit_age_minutes:Number.isFinite(liveAgeMinutes)?Math.round(liveAgeMinutes):null};
   const passedAssets=audit.results.filter(item=>item.ok).length,retriedAssets=audit.results.filter(item=>item.ok&&item.attempts>1).map(item=>item.asset),slowAssets=audit.results.filter(item=>item.ok&&Number.isInteger(item.duration_ms)&&item.duration_ms>=3000).map(item=>item.asset);
+  const recoveredAcrossRuns=Array.isArray(audit.recovered_across_runs)
+    ?[...new Set(audit.recovered_across_runs)].filter(asset=>verified.has(asset))
+    :[];
   const evidence_digest={
     confidence_scope:'website release evidence only',
     verified:[`${passedAssets}/${audit.checked} requested website resources passed their configured checks.`,`${completeGroups}/${Object.keys(coverage).length} release evidence areas are complete.`,statusFresh?'The bundled audit is inside its eight-day freshness window.':'The bundled audit is not current.',liveFresh?'The live browser evidence is inside its one-hour freshness window.':'The live browser evidence is not current.'],
@@ -63,30 +101,122 @@ function runAdvisor(status,audit,focus='release'){
       'A passing structure check does not prove that every sentence on an external official page is unchanged.',
       focus==='mobile'?'Physical-device Safari behavior still requires a human device check.':'Customer document layouts and device-specific behavior still require representative scenario checks.'
     ],
-    observations:[...(retriedAssets.length?[`${retriedAssets.length} resource${retriedAssets.length===1?'':'s'} recovered on retry: ${retriedAssets.join(', ')}.`]:[]),...(slowAssets.length?[`${slowAssets.length} resource${slowAssets.length===1?' was':'s were'} slow (3 seconds or more): ${slowAssets.join(', ')}.`]:[]),...(audit.failed?[`${audit.failed} resource${audit.failed===1?'':'s'} failed and must remain blocked.`]:['No requested website resource failed.'])],
+    observations:[...(recoveredAcrossRuns.length?[`Recovered in a follow-up audit: ${recoveredAcrossRuns.join(', ')}.`]:[]),...(retriedAssets.length?[`${retriedAssets.length} resource${retriedAssets.length===1?'':'s'} recovered on retry: ${retriedAssets.join(', ')}.`]:[]),...(slowAssets.length?[`${slowAssets.length} resource${slowAssets.length===1?' was':'s were'} slow (3 seconds or more): ${slowAssets.join(', ')}.`]:[]),...(audit.failed?[`${audit.failed} resource${audit.failed===1?'':'s'} failed and must remain blocked.`]:['No requested website resource failed.'])],
     prohibited_claims:['Do not claim that every payslip or language is supported.','Do not claim underpayment, overpayment, tax liability, pension eligibility, or legal compliance from this website audit.','Do not publish changes automatically; human review remains required.']
   };
   const primary=ordered[0],decision_brief={state:decision,headline:blocking?'Release is blocked by verified failures.':readiness==='review-ready'?'Automated website evidence is complete; human approval is still required.':'More evidence is required before a release decision.',because:decision_reasons,next_step:primary?.action||'Run the full release gate and record a human decision.',success_measure:primary?.done_when||'A fresh verification run passes without a release blocker.',evidence:primary?.evidence||[]};
   self.postMessage({type:'advisor-complete',ok:blocking===0,focus,counts,coverage,confidence,confidence_scope:evidence_digest.confidence_scope,evidence_summary,evidence_digest,decision_brief,readiness,decision,decision_reasons,next_issue_id:primary?.id||'',next_action:primary?.action||'',recommendations:ordered,summary:blocking?`Advisor found ${blocking} release-blocking action${blocking===1?'':'s'} for the ${focus} review. Website-evidence confidence: ${confidence}%.`:`Advisor produced ${ordered.length} prioritized ${focus} review actions with no P0 blocker. Evidence coverage: ${completeGroups}/${Object.keys(coverage).length} areas complete. Website-evidence confidence: ${confidence}%.`});
 }
 
-async function runLiveAudit(assets){
-  if(!Array.isArray(assets)||assets.length<1||assets.length>24||assets.some(asset=>typeof asset!=='string'||asset.includes('..')||asset.includes(':')||asset.startsWith('/')||!/^[a-z0-9][a-z0-9._/-]*$/i.test(asset))){self.postMessage({type:'live-complete',ok:false,checked:0,failed:1,results:[],summary:'The requested asset list was rejected.'});return;}
-  const startedAt=Date.now();
-  const results=[];
-  for(let index=0;index<assets.length;index++){
-    const asset=assets[index],resourceStartedAt=Date.now();let ok=false,status=0,details='Resource unavailable',attempts=0,fingerprint='',source_bytes=0;
-    while(attempts<2&&!ok){
-      attempts+=1;let timeoutId;
-      try{
-        const response=await Promise.race([fetch(asset,{cache:'no-store'}),new Promise(resolve=>{timeoutId=setTimeout(()=>resolve(null),5000)})]);clearTimeout(timeoutId);status=response?.status||0;
-        if(response?.ok){const source=await response.text();source_bytes=source.length;fingerprint=fingerprintSource(source);if(source_bytes>2000000){ok=false;details=`Resource is unexpectedly large (${source_bytes} bytes)`;break}const validation=validateResource(asset,source);ok=validation.ok;details=validation.details;break}
-        details=response?`Resource returned HTTP ${status}`:'Resource check timed out';
-        if(status>0&&status<500)break;
-      }catch{clearTimeout(timeoutId);status=0;details='Resource check could not complete'}
+const MAX_AUDIT_BYTES=2000000;
+
+async function readAuditResource(response){
+  if(!response.body?.getReader){
+    const source=await response.text();
+    return {source,bytes:source.length};
+  }
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder();
+  let bytes=0,source='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)return {source:source+decoder.decode(),bytes};
+      bytes+=value.byteLength;
+      if(bytes>MAX_AUDIT_BYTES){
+        await reader.cancel();
+        return {source:null,bytes:MAX_AUDIT_BYTES+1};
+      }
+      source+=decoder.decode(value,{stream:true});
     }
-    const duration_ms=Math.max(0,Date.now()-resourceStartedAt),result={asset,ok,status,details,attempts,duration_ms,...(fingerprint?{fingerprint,source_bytes}:{})};
-    results.push(result);self.postMessage({type:'live-progress',completed:index+1,total:assets.length,...result});
+  }finally{reader.releaseLock()}
+}
+
+async function runLiveAudit(assets){
+  if(!Array.isArray(assets)||assets.length<1||assets.length>25||assets.some(asset=>typeof asset!=='string'||asset.includes('..')||asset.includes(':')||asset.startsWith('/')||!/^[a-z0-9][a-z0-9._/-]*$/i.test(asset))){self.postMessage({type:'live-complete',ok:false,checked:0,failed:1,results:[],summary:'The requested asset list was rejected.'});return;}
+  const startedAt=Date.now();
+  const results=new Array(assets.length);
+  const sourceRecords=new Map();
+  let completed=0;
+  async function check(index){
+    const asset=assets[index],resourceStartedAt=Date.now();let ok=false,status=0,details='Resource unavailable',attempts=0,fingerprint='',source_bytes=0,retry_after_ms=0,failure_kind='';
+    while(attempts<2&&!ok){
+      attempts+=1;
+      let retryDelay=0;
+      const controller=new AbortController();
+      const timeoutId=setTimeout(()=>controller.abort(),5000);
+      try{
+        const response=await fetch(asset,{
+          cache:'no-store',
+          redirect:'manual',
+          signal:controller.signal,
+          headers:{'X-NEX-Live-Audit':'1'}
+        });
+        status=response.status;
+        if(response.type==='opaqueredirect'||(status>=300&&status<400)){
+          failure_kind='redirect';
+          details='Required resource redirects instead of serving the expected file';
+          break;
+        }
+        if(response.ok){
+          const {source,bytes}=await readAuditResource(response);
+          source_bytes=bytes;
+          if(source!==null)fingerprint=fingerprintSource(source);
+          if(source_bytes>MAX_AUDIT_BYTES){
+            details=`Resource is unexpectedly large (at least ${source_bytes} bytes)`;
+            break;
+          }
+          const validation=validateResource(asset,source);
+          ok=validation.ok;
+          details=validation.details;
+          if(ok&&(asset==='data/watch.json'||asset==='data/source-baselines.json')){
+            sourceRecords.set(asset,JSON.parse(source));
+          }
+          break;
+        }
+        details=response?`Resource returned HTTP ${status}`:'Resource check timed out';
+        if(status===429||status===503){
+          const retryAfter=response.headers?.get('Retry-After');
+          if(retryAfter){
+            retryDelay=/^\d+$/.test(retryAfter)
+              ?Number(retryAfter)*1000
+              :Math.max(0,Date.parse(retryAfter)-Date.now());
+            if(retryDelay>1000){
+              retry_after_ms=Math.min(retryDelay,86400000);
+              details+= ' · The host requested a later retry';
+              break;
+            }
+          }
+        }else if(status>0&&status<500)break;
+      }catch{
+        status=0;
+        details=controller.signal.aborted?'Resource check timed out':'Resource check could not complete';
+      }finally{clearTimeout(timeoutId)}
+      if(attempts<2&&retryDelay>0)await new Promise(resolve=>setTimeout(resolve,retryDelay));
+    }
+    const duration_ms=Math.max(0,Date.now()-resourceStartedAt);
+    const result={asset,ok,status,details,attempts,duration_ms,
+      ...(fingerprint?{fingerprint}:{}),...(source_bytes?{source_bytes}:{}),
+      ...(retry_after_ms?{retry_after_ms}:{}),...(failure_kind?{failure_kind}:{})};
+    results[index]=result;
+    self.postMessage({type:'live-progress',completed:++completed,total:assets.length,...result});
+  }
+  let next=0;
+  await Promise.all(Array.from({length:Math.min(4,assets.length)},async()=>{
+    while(next<assets.length)await check(next++);
+  }));
+  const registry=sourceRecords.get('data/watch.json');
+  const baselines=sourceRecords.get('data/source-baselines.json');
+  if(registry&&baselines){
+    const missing=registry.filter(item=>item.fingerprint_patterns?.length
+      &&baselines[item.id]?.url?.replace(/\/$/,'')!==item.url.replace(/\/$/,''));
+    if(missing.length){
+      const result=results.find(item=>item.asset==='data/source-baselines.json');
+      result.ok=false;
+      result.failure_kind='baseline-mismatch';
+      result.details=`Required baselines missing or bound to a different URL: ${missing.map(item=>item.id).join(', ')}`.slice(0,500);
+      self.postMessage({type:'live-correction',asset:result.asset,details:result.details});
+    }
   }
   const failed=results.filter(item=>!item.ok).length,recovered_on_retry=results.filter(item=>item.ok&&item.attempts>1).length,ok=failed===0;
   self.postMessage({type:'live-complete',ok,checked:results.length,failed,recovered_on_retry,results,duration_ms:Math.max(0,Date.now()-startedAt),completed_at:new Date().toISOString(),summary:ok?`Live website check passed for ${results.length} required resources${recovered_on_retry?`; ${recovered_on_retry} recovered on retry`:''}.`:`Live website check found ${failed} unavailable resource${failed===1?'':'s'}${recovered_on_retry?`; ${recovered_on_retry} recovered on retry`:''}.`});
@@ -111,6 +241,7 @@ function validateResource(asset,source){
     'iceland-rules.mjs':['employeeRate:.04','employerRate:.115','monthlyCredit','supportedYears'],
     'payslip-evidence.mjs':['assessPayslipCompleteness','formatHoursDiary','Confirmed by payslip'],
     'pension-evidence.mjs':['analyzePensionEvidence','analyzeContributionMonths','employeeRate','employerRate'],
+    'pension-comparison.mjs':['buildPensionComparison','renderPensionComparison','pensionOptionGuidance'],
     'document-check.mjs':['analyzePensionEvidence','analyzePayslip','maskedReportContent','Finish and clear private data'],
     'document-intake-core.mjs':['detectDocumentLanguageDetails','detectDocumentLanguage','inferIcelandicPayslipContext','Latin-script language (not identified)'],
     'document-security-core.mjs':['validateDocumentFile','decodeTextDocument','maskPrivate','BOM-marked UTF-16'],
@@ -125,9 +256,12 @@ function validateResource(asset,source){
   try{
     const data=JSON.parse(source);
     if(asset==='data/rates.json'){const ok=data.jurisdiction==='Iceland'&&Number.isInteger(data.year)&&Array.isArray(data.withholding_tax?.brackets)&&data.withholding_tax.brackets.length>=3&&/^https:\/\//.test(data.withholding_tax?.source_url||'');return {ok,details:ok?'Rates schema and official source verified':'Rates schema or official source is incomplete'}}
-    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&data.every(item=>typeof item.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} official monitoring sources verified`:'Official source registry is incomplete'}}
-    if(asset==='data/source-baselines.json'){const values=Object.values(data);const ok=values.length>=6&&values.every(item=>typeof item.id==='string'&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&/^https:\/\//.test(item.url||''));return {ok,details:ok?`${values.length} approved change baselines verified`:'Monitoring baselines are incomplete'}}
-    if(asset==='data/quality-status.json'){const ok=Number.isFinite(data.score)&&Number.isInteger(data.pages_checked)&&data.publication==='review-required';return {ok,details:ok?'Audit metadata and human review gate verified':'Audit metadata or review gate is invalid'}}
+    if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} official monitoring sources verified`:'Official source registry is incomplete'}}
+    if(asset==='data/source-baselines.json'){const values=Object.entries(data);const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&/^https:\/\//.test(item.url||''));return {ok,details:ok?`${values.length} approved change baselines verified`:'Monitoring baselines are incomplete'}}
+    if(asset==='data/quality-status.json'){
+      const ok=validAuditStatus(data)&&data.worker==='embedded-browser'&&data.publication==='review-required';
+      return {ok,details:ok?'Audit metadata and human review gate verified':'Audit metadata or review gate is invalid'};
+    }
     if(asset==='manifest.webmanifest'){const ok=typeof data.name==='string'&&data.start_url?.includes('app.html')&&Array.isArray(data.icons)&&data.icons.length>=2;return {ok,details:ok?'Install manifest and icons verified':'Install manifest is incomplete'}}
   }catch{return {ok:false,details:'JSON content is invalid'}}
   return {ok:true,details:'Resource content verified'};

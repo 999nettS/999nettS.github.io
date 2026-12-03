@@ -1,4 +1,4 @@
-const CACHE='nex-launavakt-free-beta-99';
+const CACHE='nex-launavakt-free-beta-141';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
   '/', '/app.html', '/quality-center.html', '/quality-center.js', '/quality-worker.js', '/work-guide.html', '/payslip-guide.html',
@@ -32,6 +32,8 @@ self.addEventListener('fetch',event=>{
   if(event.request.method!=='GET')return;
   const url=new URL(event.request.url);
   if(url.origin!==location.origin)return;
+  // Live checks need the origin response even when an offline copy exists.
+  if(event.request.headers.get('X-NEX-Live-Audit')==='1')return;
   event.respondWith((async()=>{
     try{
       const controller=new AbortController();
