@@ -188,6 +188,16 @@ jobs:
             }
             sourceIds.add(source.id);
           }
+          function sourceFingerprint(text, patterns) {
+            const values = patterns.flatMap(pattern =>
+              (text.match(new RegExp(pattern, 'giu')) || [])
+                .map(value => value.replace(/\s+/g, ' ').trim().toLowerCase()));
+            if (!values.length) throw new Error('No monitored rates, dates or agreement terms matched');
+            return createHash('sha256').update([...new Set(values)].sort().join('\n')).digest('hex');
+          }
+          assert.throws(() => sourceFingerprint('Expected heading still present', ['[0-9]+%']),
+            /No monitored rates/);
+          assert.match(sourceFingerprint('Rate 4%', ['[0-9]+%']), /^[a-f0-9]{64}$/);
           const checks = sources.map(source => [source.id, async () => {
             const body = await fetchChecked(source.url);
             const text = body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
@@ -197,10 +207,7 @@ jobs:
               throw new Error('Expected official text changed');
             }
             if (source.fingerprint_patterns?.length) {
-              const values = source.fingerprint_patterns.flatMap(pattern =>
-                (text.match(new RegExp(pattern, 'giu')) || [])
-                  .map(value => value.replace(/\s+/g, ' ').trim().toLowerCase()));
-              const fingerprint = createHash('sha256').update([...new Set(values)].sort().join('\n')).digest('hex');
+              const fingerprint = sourceFingerprint(text, source.fingerprint_patterns);
               const baseline = baselines?.[source.id];
               const normalize = value => typeof value === 'string' ? value.replace(/\/$/, '') : '';
               if (baseline?.id !== source.id || normalize(baseline.url) !== normalize(source.url)
