@@ -298,13 +298,16 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
           return;
         }
         interruptedAuditRetries=0;
+        let recoveredNow=[];
         if(retryOnly&&previousAudit){
           const replacements=new Map(message.results.map(item=>[item.asset,item]));
           const results=previousAudit.results.map(item=>replacements.get(item.asset)||item);
-          const recoveredNow=previousAudit.results
+          recoveredNow=previousAudit.results
             .filter(item=>!item.ok&&replacements.get(item.asset)?.ok)
             .map(item=>item.asset);
-          const recovered_across_runs=[...new Set([...(previousAudit.recovered_across_runs??[]),...recoveredNow])];
+          const currentlyVerified=new Set(results.filter(item=>item.ok).map(item=>item.asset));
+          const recovered_across_runs=[...new Set([...(previousAudit.recovered_across_runs??[]),...recoveredNow])]
+            .filter(asset=>currentlyVerified.has(asset));
           const failed=results.filter(item=>!item.ok).length;
           const recovered_on_retry=results.filter(item=>item.ok&&item.attempts>1).length;
           const evidence_since=results.length===replacements.size
@@ -315,10 +318,10 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         }else liveAudit=message;
         progress.value=message.checked;
         const trend=compareAudits(previousAudit||lastCompletedAudit,liveAudit);liveAudit.trend=trend;lastCompletedAudit=liveAudit;renderTrend(trend);
-        if(liveAudit.recovered_across_runs?.length){
+        if(recoveredNow.length){
           logActivity(isIcelandic()
-            ?`Endurskoðun staðfesti ${liveAudit.recovered_across_runs.length} tilfelli sem brugðust áður.`
-            :`Follow-up check recovered ${liveAudit.recovered_across_runs.length} previously failed resources.`,'pass');
+            ?`Endurskoðun staðfesti ${recoveredNow.length} tilfelli sem brugðust áður.`
+            :`Follow-up check recovered ${recoveredNow.length} previously failed resources.`,'pass');
         }
         text('browser-worker-status',liveAudit.summary||'Embedded worker returned an invalid response.');text('worker-run-meta',`${new Date(liveAudit.completed_at).toLocaleTimeString()} · ${liveAudit.duration_ms} ms · ${liveAudit.failed} failed · ${liveAudit.recovered_on_retry||0} recovered`);if(retryButton)retryButton.disabled=liveAudit.failed<1;
         const now=Date.now();
