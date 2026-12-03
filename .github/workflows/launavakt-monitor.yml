@@ -16,6 +16,7 @@ jobs:
         shell: bash
         run: |
           node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
           const base = 'https://999netts.github.io/';
           const draftPush = process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF !== 'refs/heads/main';
@@ -25,13 +26,29 @@ jobs:
             ? 'https://raw.githubusercontent.com/999nettS/999nettS.github.io/' + revision + '/'
             : base;
           console.log(draftPush ? 'Checking committed draft configuration and live pages' : 'Checking deployed configuration and live pages');
+          async function requestPage(url, signal, fetchImpl = fetch) {
+            const origin = new URL(url);
+            const host = value => value.hostname.replace(/^www\./, '');
+            let target = origin;
+            for (let hop = 0; hop <= 3; hop++) {
+              if (target.protocol !== 'https:' || target.port || target.username || target.password
+                  || host(target) !== host(origin)) throw new Error('Unexpected redirect or invalid HTTPS origin');
+              const response = await fetchImpl(target.href, { redirect: 'manual', signal });
+              if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+              const location = response.headers.get('location');
+              await response.body?.cancel();
+              if (!location || hop === 3) throw new Error('Missing location or too many redirects');
+              target = new URL(location, target);
+            }
+          }
           async function fetchChecked(url) {
             for (let attempt = 0; ; attempt++) {
               try {
-                const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                const host = value => new URL(value).hostname.replace(/^www\./, '');
-                if (host(url) !== host(response.url)) throw new Error('Unexpected redirect');
+                const response = await requestPage(url, AbortSignal.timeout(15000));
+                if (!response.ok) {
+                  await response.body?.cancel();
+                  throw new Error('HTTP ' + response.status);
+                }
                 return await response.text();
               } catch (error) {
                 if (attempt === 2) throw error;
@@ -39,6 +56,15 @@ jobs:
               }
             }
           }
+          const contacted = [];
+          await assert.rejects(requestPage('https://official.test/', undefined, async (url, options) => {
+            assert.equal(options.redirect, 'manual');
+            contacted.push(url);
+            return new Response(null, { status: 302, headers: {
+              location: contacted.length === 1 ? '/same-domain' : 'https://unexpected.test/'
+            } });
+          }), /Unexpected redirect/);
+          assert.deepEqual(contacted, ['https://official.test/', 'https://official.test/same-domain']);
           async function read(file) {
             try {
               return JSON.parse(await fetchChecked(configurationBase + file));
@@ -92,3 +118,4 @@ jobs:
           results.forEach((result, i) => console.log(checks[i][0], result.status === 'fulfilled' ? 'PASS' : result.reason.message));
           if (results.some(result => result.status === 'rejected')) process.exitCode = 1;
           JS
+
