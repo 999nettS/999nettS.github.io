@@ -160,12 +160,32 @@ jobs:
           assert.throws(() => verifyRates(damagedRates, year), /invalid calculator values/);
           console.log('Published calculator values and malformed-bracket self-test passed');
           if (!Array.isArray(sources) || !sources.length) throw new Error('Source registry is empty');
+          const officialHosts = new Set([
+            'skatturinn.is', 'lifeyrismal.is', 'vr.is', 'efling.is', 'sameyki.is',
+            'vinnurettur.asi.is', 'island.is'
+          ]);
+          function verifyOfficialUrl(value) {
+            let url;
+            try { url = new URL(value); } catch {}
+            if (typeof value !== 'string' || url?.protocol !== 'https:' || url.port
+                || url.username || url.password || !officialHosts.has(url.hostname.replace(/^www\./, ''))) {
+              throw new Error('Unapproved official source URL');
+            }
+          }
+          assert.throws(() => verifyOfficialUrl('https://www.skatturinn.is@example.test/'), /Unapproved/);
+          assert.throws(() => verifyOfficialUrl('https://www.skatturinn.is.example.test/'), /Unapproved/);
+          verifyOfficialUrl('https://www.skatturinn.is/');
           const sourceIds = new Set();
           for (const source of sources) {
             if (typeof source?.id !== 'string' || !/^[a-z0-9_-]+$/i.test(source.id)) {
               throw new Error('Official source registry contains an invalid ID');
             }
             if (sourceIds.has(source.id)) throw new Error('Duplicate official source ID: ' + source.id);
+            try {
+              verifyOfficialUrl(source.url);
+            } catch (error) {
+              throw new Error(source.id + ': ' + error.message);
+            }
             sourceIds.add(source.id);
           }
           const checks = sources.map(source => [source.id, async () => {
