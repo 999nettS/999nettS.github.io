@@ -31,6 +31,8 @@ function runAdvisor(status,audit,focus='release'){
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
       :item.failure_kind==='tax-brackets'
       ?'Compare the tax brackets with Skatturinn’s published bands, correct the thresholds and rates, then rerun the calculator checks.'
+      :item.failure_kind==='calculator-rates'
+      ?'Verify the tax credit and pension assumptions against the published sources, repair the rates file, then rerun the calculator checks.'
       :item.failure_kind==='tax-source'
       ?'Check the published withholding figures against Skatturinn and restore the official source link before rerunning the audit.'
       :item.failure_kind==='tax-year'
@@ -289,6 +291,13 @@ function validateResource(asset,source){
       const currentYear=new Date(Date.now()).getUTCFullYear();
       if(data.year!==currentYear)return {ok:false,failure_kind:'tax-year',
         details:`Rates are for ${data.year}. The current tax year is ${currentYear}.`};
+      const validRate=value=>Number.isFinite(value)&&value>=0&&value<=1;
+      const credit=data.personal_tax_credit?.monthly;
+      if(!Number.isSafeInteger(credit)||credit<0||!validRate(data.mandatory_pension?.employer_rate)
+          ||!validRate(data.supplementary_pension?.typical_employer_match)){
+        return {ok:false,failure_kind:'calculator-rates',
+          details:'The rates file is missing valid tax credit or employer pension values.'};
+      }
       return {ok:true,details:'Current-year rates file and source URL format checked'};
     }
     if(asset==='data/watch.json'){const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length&&data.every(item=>typeof item?.id==='string'&&typeof item.label==='string'&&/^https:\/\//.test(item.url||'')&&Array.isArray(item.must_contain)&&item.must_contain.length>0);return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete'}}
