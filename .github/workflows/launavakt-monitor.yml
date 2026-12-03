@@ -74,18 +74,27 @@ jobs:
               reader.releaseLock();
             }
           }
-          async function fetchChecked(url) {
+          async function fetchChecked(url, fetchImpl = fetch) {
             for (let attempt = 0; ; attempt++) {
               try {
-                const response = await requestPage(url, AbortSignal.timeout(15000));
+                const response = await requestPage(url, AbortSignal.timeout(15000), fetchImpl);
                 if (!response.ok) {
+                  const header = (response.headers.get('retry-after') || '').trim();
+                  const requestedDelay = /^\d+$/.test(header)
+                    ? Number(header) * 1000 : Date.parse(header) - Date.now();
+                  const retryable = [408, 429].includes(response.status) || response.status >= 500;
+                  const deferred = retryable && requestedDelay > 2000;
                   await response.body?.cancel();
-                  throw new Error('HTTP ' + response.status);
+                  throw Object.assign(new Error('HTTP ' + response.status
+                    + (deferred ? ': source requested a later retry' : '')), {
+                    permanent: !retryable || deferred,
+                    retryDelay: retryable && requestedDelay > 0 ? requestedDelay : 0
+                  });
                 }
                 return await readBounded(response);
               } catch (error) {
                 if (attempt === 2 || error.permanent) throw error;
-                await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+                await new Promise(resolve => setTimeout(resolve, Math.max(500 * (attempt + 1), error.retryDelay || 0)));
               }
             }
           }
@@ -105,7 +114,15 @@ jobs:
           }));
           await assert.rejects(readBounded(oversizedResponse), /Response exceeded 4 MiB/);
           assert.equal(cancelled, true);
-          console.log('Monitor redirect and response-limit self-tests passed');
+          for (const header of ['120', new Date(Date.now() + 120000).toUTCString()]) {
+            let requests = 0;
+            await assert.rejects(fetchChecked('https://official.test/', async () => {
+              requests++;
+              return new Response(null, { status: 429, headers: { 'retry-after': header } });
+            }), /source requested a later retry/);
+            assert.equal(requests, 1);
+          }
+          console.log('Monitor redirect, response-limit and retry self-tests passed');
           async function read(file) {
             try {
               return JSON.parse(await fetchChecked(configurationBase + file));
