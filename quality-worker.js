@@ -29,6 +29,8 @@ function runAdvisor(status,audit,focus='release'){
   for(const item of audit.results.filter(value=>!value.ok)){
     const action=item.failure_kind==='baseline-mismatch'
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
+      :item.failure_kind==='tax-brackets'
+      ?'Compare the tax brackets with Skatturinn’s published bands, correct the thresholds and rates, then rerun the calculator checks.'
       :item.failure_kind==='tax-source'
       ?'Check the published withholding figures against Skatturinn and restore the official source link before rerunning the audit.'
       :item.failure_kind==='tax-year'
@@ -269,6 +271,15 @@ function validateResource(asset,source){
       const ok=data.jurisdiction==='Iceland'&&Number.isInteger(data.year)
         &&Array.isArray(data.withholding_tax?.brackets)&&data.withholding_tax.brackets.length>=3;
       if(!ok)return {ok:false,details:'Rates schema is incomplete'};
+      const brackets=data.withholding_tax.brackets;
+      const validBrackets=brackets.every((band,index)=>{
+        const last=index===brackets.length-1;
+        return Number.isSafeInteger(band?.from)&&band.from===(index?brackets[index-1]?.to:0)
+          &&Number.isFinite(band.rate)&&band.rate>=0&&band.rate<=1
+          &&(last?band.to===null:Number.isSafeInteger(band.to)&&band.to>band.from);
+      });
+      if(!validBrackets)return {ok:false,failure_kind:'tax-brackets',
+        details:'Withholding bands must cover income from zero without gaps or overlaps, with valid rates and an open final band.'};
       let sourceUrl;
       try{sourceUrl=new URL(data.withholding_tax.source_url)}catch{}
       if(sourceUrl?.protocol!=='https:'||sourceUrl.port||sourceUrl.username||sourceUrl.password
