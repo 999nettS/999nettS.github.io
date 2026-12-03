@@ -255,7 +255,14 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       interruptedAuditRetries+=1;
       const time=new Date().toLocaleTimeString(isIcelandic()?'is-IS':undefined);
       text('worker-run-meta',isIcelandic()?`${time} · Skoðun stöðvaðist · ${interruptedAuditRetries} í röð`:`${time} · Check interrupted · ${interruptedAuditRetries} consecutive interruptions`);
-      scheduleAutomatedAudit(interruptedAuditRetries<=MAX_AUTOMATIC_FAILURE_RETRIES?AUTOMATION_RETRY_MS:AUTOMATION_INTERVAL_MS);
+      if(previousAudit){
+        if(retryButton)retryButton.disabled=previousAudit.failed===0;
+        if(agent)agent.disabled=previousAudit.checked===0;
+      }
+      scheduleAutomatedAudit(
+        interruptedAuditRetries<=MAX_AUTOMATIC_FAILURE_RETRIES?AUTOMATION_RETRY_MS:AUTOMATION_INTERVAL_MS,
+        Boolean(previousAudit?.failed)
+      );
     };
     try{
       worker=new Worker('quality-worker.js');
@@ -280,6 +287,16 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         logActivity(`${message.ok?'✓':'!'} ${message.asset} — ${message.details||(message.ok?(isIcelandic()?'staðfest':'verified'):(isIcelandic()?'þarf yfirferð':'needs review'))}${attemptNote}${timingNote}${integrityNote}`,message.ok?'pass':'fail');
       }
       if(message.type==='live-complete'){
+        const results=message.results;
+        if(!Array.isArray(results)||results.length===0||results.length!==message.checked
+            ||!Number.isFinite(Date.parse(message.completed_at))
+            ||results.some(item=>!item||typeof item.ok!=='boolean'||!assets.includes(item.asset))
+            ||new Set(results.map(item=>item.asset)).size!==results.length
+            ||results.filter(item=>!item.ok).length!==message.failed
+            ||message.ok!==(message.failed===0)){
+          fail();
+          return;
+        }
         interruptedAuditRetries=0;
         if(retryOnly&&previousAudit){
           const replacements=new Map(message.results.map(item=>[item.asset,item]));
