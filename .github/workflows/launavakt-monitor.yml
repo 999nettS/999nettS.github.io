@@ -3,10 +3,16 @@ on:
   push:
     paths:
       - '.github/workflows/launavakt-monitor.yml'
+      - 'data/rates.json'
+      - 'data/watch.json'
+      - 'data/source-baselines.json'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
 permissions: {}
+concurrency:
+  group: launavakt-monitor-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -15,7 +21,7 @@ jobs:
       - name: Verify website and official sources
         shell: bash
         run: |
-          node --input-type=module <<'JS'
+          node --input-type=module <<'JS' 2>&1 | tee "$RUNNER_TEMP/launavakt-monitor.log"
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
           const base = 'https://999netts.github.io/';
@@ -153,5 +159,16 @@ jobs:
           results.forEach((result, i) => console.log(checks[i][0], result.status === 'fulfilled' ? 'PASS' : result.reason.message));
           if (results.some(result => result.status === 'rejected')) process.exitCode = 1;
           JS
-
-
+      - name: Summarize monitor evidence
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## Launavakt monitor'
+            echo
+            if [[ -s "$RUNNER_TEMP/launavakt-monitor.log" ]]; then
+              sed 's/^/    /' "$RUNNER_TEMP/launavakt-monitor.log"
+            else
+              echo 'No monitor output was captured. Check the verification step.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
