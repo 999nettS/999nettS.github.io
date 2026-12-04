@@ -238,6 +238,13 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     const button=byId('run-live-audit'),progress=byId('live-audit-progress'),agent=byId('ask-agent');
     if(!button||!progress||!('Worker' in window)){text('browser-worker-status','Embedded browser worker is not supported here.');release();return;}
     if(automated&&activeWorker){scheduleAutomatedAudit(AUTOMATION_RETRY_MS);release();return}
+    if(!navigator.onLine){
+      if(!automated)text('browser-worker-status',isIcelandic()
+        ?'Vefskoðun þarf nettengingu. Tengstu og reyndu aftur.'
+        :'Live checks need an internet connection. Reconnect and try again.');
+      release();
+      return;
+    }
     const cooldown=hostCooldownRemaining();
     if(cooldown){
       const seconds=Math.ceil(cooldown/1000);
@@ -546,6 +553,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     const pendingCoverage=sourceCoverageRequest;
     sourceCoverageRequest=null;
     pendingCoverage?.abort();
+    cancelStatusWorker();
     cancelLiveAudit();
     cancelAdvisor();
   });
