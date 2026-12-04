@@ -23,7 +23,16 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   };
   const translate=value=>isIcelandic()?(icelandic[value]||value):value;
   const text=(id,value)=>{const node=byId(id);if(node)node.textContent=translate(value)};
-  const logActivity=(message,state='active')=>{const log=byId('quality-activity-log');if(!log)return;const item=document.createElement('li');item.dataset.state=state;item.textContent=message;log.append(item);item.scrollIntoView?.({block:'nearest'})};
+  const logActivity=(message,state='active')=>{
+    const log=byId('quality-activity-log');
+    if(!log)return;
+    const following=log.scrollHeight-log.clientHeight-log.scrollTop<24;
+    const item=document.createElement('li');
+    item.dataset.state=state;
+    item.textContent=message;
+    log.append(item);
+    if(following)log.scrollTop=log.scrollHeight;
+  };
   const resetActivity=()=>{const log=byId('quality-activity-log');if(log){log.textContent='';logActivity(isIcelandic()?'Tilbúið að hefja einkarekna vefskoðun.':'Ready to start a private website check.','waiting')}};
   const storedAutomation=()=>{try{const value=JSON.parse(nexQualityStorage.getItem(AUTOMATION_STORAGE_KEY)||'null');return value&&Number.isFinite(value.completed_at)&&Number.isInteger(value.failed)?value:null}catch{return null}};
   const storedAuditSnapshot=()=>{try{const value=JSON.parse(nexQualityStorage.getItem(AUTOMATION_SNAPSHOT_KEY)||'null'),valid=value&&typeof value.completed_at==='string'&&Number.isInteger(value.checked)&&Number.isInteger(value.failed)&&Array.isArray(value.results)&&value.results.length===value.checked&&value.results.every(item=>item&&typeof item.asset==='string'&&typeof item.ok==='boolean'&&(!item.fingerprint||/^[a-f0-9]{8}$/.test(item.fingerprint)));return valid?value:null}catch{return null}};
@@ -94,11 +103,10 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         scheduleAutomatedAudit(latestCooldown,retryFailed);
         return;
       }
-      if(waitingForOtherTab){
-        waitingForOtherTab=false;
-        const previous=storedAutomation();
-        const age=previous?Date.now()-previous.completed_at:Infinity;
-        if(previous?.failed===0&&age>=0&&age<AUTOMATION_INTERVAL_MS&&!retryFailed){
+      waitingForOtherTab=false;
+      if(!retryFailed&&!liveAudit?.failed&&!interruptedAuditRetries){
+        const previous=storedAutomation(),age=previous?Date.now()-previous.completed_at:Infinity;
+        if(previous?.failed===0&&age>=0&&age<AUTOMATION_INTERVAL_MS){
           scheduleAutomatedAudit(AUTOMATION_INTERVAL_MS-age);
           return;
         }
@@ -117,8 +125,14 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       runAutomatedAudit(reason,Boolean(liveAudit?.failed));
       return;
     }
+    const cooldown=hostCooldownRemaining();
+    if(cooldown){
+      scheduleAutomatedAudit(cooldown);
+      return;
+    }
     const previous=storedAutomation();
-    const age=previous?Date.now()-previous.completed_at:Infinity;
+    const completedAt=Math.max(previous?.completed_at??0,Date.parse(liveAudit?.completed_at)||0);
+    const age=completedAt?Date.now()-completedAt:Infinity;
     if(age<0||age>=AUTOMATION_INTERVAL_MS)runAutomatedAudit(reason);
     else scheduleAutomatedAudit(AUTOMATION_INTERVAL_MS-age);
   }
@@ -452,7 +466,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         statusRequest=null;
         if(refresh)refresh.disabled=false;
         if(!preserveInteraction||(!activeWorker&&!liveAudit)){
-          startupTimer=setTimeout(()=>{if(!activeWorker)runAutomatedAudit('startup')},350);
+          startupTimer=setTimeout(()=>resumeAutomation('startup'),350);
         }
       }
     }
@@ -460,6 +474,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   function askAgent(automatic=false){
     const button=byId('ask-agent'),panel=byId('agent-output-panel'),output=byId('agent-output');
     if(!button||!panel||!output||!liveAudit||!('Worker' in window))return;
+    const bundledAtReview=currentStatus;
     const focusControl=byId('advisor-focus');if(automatic&&focusControl)focusControl.value=chooseAdvisorFocus(liveAudit);const focus=focusControl?.value||'release';
     cancelAdvisor();
     lastAdvisor=null;
@@ -495,7 +510,8 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     cancelAdvisor=finish;
     worker.addEventListener('message',event=>{
       if(cancelAdvisor!==finish)return;
-      const message=event.data||{};if(message.type!=='advisor-complete')return;lastAdvisor=message;
+      const message=event.data||{};if(message.type!=='advisor-complete')return;
+      lastAdvisor={...message,bundledAtReview};
       const recommendations=Array.isArray(message.recommendations)?message.recommendations:[],coverage=message.coverage&&typeof message.coverage==='object'?Object.entries(message.coverage):[],complete=coverage.filter(([,value])=>value?.complete).length;
       if(message.ok===false&&recommendations.length===0){
         const summary=isIcelandic()?'Ráðgjafi gat ekki staðfest gögnin. Keyrðu vefskoðun aftur.':'The advisor could not verify the evidence. Run the website check again.';
@@ -528,13 +544,14 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     });
     worker.addEventListener('error',fail,{once:true});
     worker.addEventListener('messageerror',fail,{once:true});
-    worker.postMessage({type:'advisor-review',status:currentStatus,audit:liveAudit,focus,automatic});
+    worker.postMessage({type:'advisor-review',status:bundledAtReview,audit:liveAudit,focus,automatic});
   }
   function exportQualityReport(){
     if(!liveAudit||!checklistText)return;
     const resources=(liveAudit.results||[]).map(item=>`- ${item.ok?'PASS':'FAIL'} ${item.asset} (status ${item.status||'unavailable'}; ${item.attempts||1} attempt${item.attempts===1?'':'s'}; ${item.duration_ms||0} ms): ${item.details||'No detail'}`).join('\n');
-    const bundled=currentStatus
-      ?`- Score: ${currentStatus.score}/100\n- Pages checked: ${currentStatus.pages_checked}\n- Findings: ${currentStatus.findings_count}\n- Critical: ${currentStatus.critical_count}`
+    const reviewedStatus=lastAdvisor?.bundledAtReview;
+    const bundled=reviewedStatus
+      ?`- Score: ${reviewedStatus.score}/100\n- Pages checked: ${reviewedStatus.pages_checked}\n- Findings: ${reviewedStatus.findings_count}\n- Critical: ${reviewedStatus.critical_count}`
       :'- Bundled audit unavailable';
     const report=`NEX website quality report\nGenerated: ${new Date().toISOString()}\n\nBundled audit\n${bundled}\n\nLive website worker\n- Latest run completed: ${liveAudit.completed_at}\n- Oldest evidence: ${liveAudit.evidence_since??liveAudit.completed_at}\n- Checked: ${liveAudit.checked}\n- Failed: ${liveAudit.failed}\n${resources}\n\nBrowser advisor checklist\n${checklistText}\n\nPrivacy: this report was created in the browser. It contains no uploaded customer document data.\nPublication: human review remains required.\n`;
     const url=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'})),link=document.createElement('a');
@@ -542,7 +559,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   }
   function exportQualityJson(){
     if(!liveAudit||!lastAdvisor)return;
-    const evidence={schema:'nex-quality-evidence-v3',generated_at:new Date().toISOString(),privacy:'No customer document or form data is included.',publication:'human-review-required',bundled_audit:currentStatus,worker:{completed_at:liveAudit.completed_at,evidence_since:liveAudit.evidence_since??liveAudit.completed_at,duration_ms:liveAudit.duration_ms,checked:liveAudit.checked,failed:liveAudit.failed,recovered_on_retry:liveAudit.recovered_on_retry||0,recovered_across_runs:liveAudit.recovered_across_runs??[],trend:liveAudit.trend,results:liveAudit.results},advisor:{focus:lastAdvisor.focus,confidence:lastAdvisor.confidence,confidence_scope:lastAdvisor.confidence_scope,evidence_summary:lastAdvisor.evidence_summary,evidence_digest:lastAdvisor.evidence_digest,decision_brief:lastAdvisor.decision_brief,readiness:lastAdvisor.readiness,decision:lastAdvisor.decision,decision_reasons:lastAdvisor.decision_reasons,counts:lastAdvisor.counts,coverage:lastAdvisor.coverage,next_issue_id:lastAdvisor.next_issue_id,next_action:lastAdvisor.next_action,recommendations:lastAdvisor.recommendations}};
+    const evidence={schema:'nex-quality-evidence-v3',generated_at:new Date().toISOString(),privacy:'No customer document or form data is included.',publication:'human-review-required',bundled_audit:lastAdvisor.bundledAtReview,worker:{completed_at:liveAudit.completed_at,evidence_since:liveAudit.evidence_since??liveAudit.completed_at,duration_ms:liveAudit.duration_ms,checked:liveAudit.checked,failed:liveAudit.failed,recovered_on_retry:liveAudit.recovered_on_retry||0,recovered_across_runs:liveAudit.recovered_across_runs??[],trend:liveAudit.trend,results:liveAudit.results},advisor:{focus:lastAdvisor.focus,confidence:lastAdvisor.confidence,confidence_scope:lastAdvisor.confidence_scope,evidence_summary:lastAdvisor.evidence_summary,evidence_digest:lastAdvisor.evidence_digest,decision_brief:lastAdvisor.decision_brief,readiness:lastAdvisor.readiness,decision:lastAdvisor.decision,decision_reasons:lastAdvisor.decision_reasons,counts:lastAdvisor.counts,coverage:lastAdvisor.coverage,next_issue_id:lastAdvisor.next_issue_id,next_action:lastAdvisor.next_action,recommendations:lastAdvisor.recommendations}};
     const url=URL.createObjectURL(new Blob([JSON.stringify(evidence,null,2)+'\n'],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='nex-quality-evidence.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   byId('run-live-audit')?.addEventListener('click',()=>runLiveAudit());
@@ -551,7 +568,9 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   byId('advisor-focus')?.addEventListener('change',()=>{if(liveAudit)askAgent(false)});
   byId('export-quality-report')?.addEventListener('click',exportQualityReport);
   byId('export-quality-json')?.addEventListener('click',exportQualityJson);
-  byId('refresh-quality')?.addEventListener('click',loadStatus);
+  byId('refresh-quality')?.addEventListener('click',()=>loadStatus({
+    preserveInteraction:Boolean(activeWorker||liveAudit)
+  }));
   window.addEventListener('offline',renderAutomationStatus);
   window.addEventListener('online',()=>{renderAutomationStatus();resumeAutomation('back online')});
   window.addEventListener('storage',event=>{

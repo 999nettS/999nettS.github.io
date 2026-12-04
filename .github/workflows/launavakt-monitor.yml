@@ -234,6 +234,39 @@ jobs:
           assert.throws(() => sourceFingerprint('Expected heading still present', ['[0-9]+%']),
             /No monitored rates/);
           assert.match(sourceFingerprint('Rate 4%', ['[0-9]+%']), /^[a-f0-9]{64}$/);
+          // Keep the monthly credit and the ordered withholding bands tied to their
+          // official headings. A figure found elsewhere on the same page is insufficient.
+          function comparePublishedRates(id,text,rates){
+            if(!rates||!['tax_brackets','tax_credit'].includes(id))return '';
+            const readAmount=value=>Number(value.replace(/[,.\s]/g,''));
+            if(id==='tax_credit'){
+              const pattern=new RegExp(`\\bPersonal tax credit ${rates.year}:\\s*([\\d.,]+(?:\\s\\d{3})*)\\s*(?:ISK|kr\\.)`,'i');
+              const match=text.match(pattern);
+              if(!match)return 'Could not read the current-year monthly personal tax credit in the official source.';
+              return readAmount(match[1])===rates.personal_tax_credit?.monthly?''
+                :'The configured monthly personal tax credit differs from the official amount for this year.';
+            }
+
+            const heading=new RegExp(`\\bIndividuals:\\s*Withholding tax ${rates.year}\\b`,'i');
+            const title=text.match(heading);
+            const table=title?text.slice(title.index+title[0].length).split(/\bPersonal tax credit per month\b/i,1)[0]:'';
+            const number='([\\d.,]+(?:\\s\\d{3})*)';
+            const percent='([\\d]+(?:[.,]\\d+)?)%';
+            const band=new RegExp(`Income from ${number}\\s*[-–—]\\s*${number}\\s*ISK per\\.? month\\s*${percent}`,'gi');
+            const finalBand=table.match(new RegExp(`Income exceeding ${number}\\s*ISK per\\.? month(?:\\s*\\([^)]*\\))?\\s*${percent}`,'i'));
+            const rows=[...table.matchAll(band)].map(([,from,to,rate])=>({
+              from:readAmount(from),to:readAmount(to),percent:Number(rate.replace(',','.'))
+            }));
+            if(!rows.length||!finalBand)return 'Could not read the current-year withholding bands in the official source.';
+            rows.push({from:readAmount(finalBand[1])+1,to:null,percent:Number(finalBand[2].replace(',','.'))});
+            const configured=rates.withholding_tax?.brackets;
+            const agrees=Array.isArray(configured)&&configured.length===rows.length&&rows.every((row,index)=>{
+              const band=configured[index];
+              return band&&row.from===band.from+(index?1:0)&&row.to===band.to
+                &&Math.abs(row.percent-band.rate*100)<1e-8;
+            });
+            return agrees?'':'The configured withholding thresholds or rates differ from the official monthly bands.';
+          }
           const checks = sources.map(source => [source.id, async () => {
             const body = await fetchChecked(source.url);
             const text = body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
@@ -242,6 +275,8 @@ jobs:
             if (!source.must_contain.every(group => [].concat(group).some(value => text.includes(value)))) {
               throw new Error('Expected official text changed');
             }
+            const ratesIssue = comparePublishedRates(source.id, text, rates);
+            if (ratesIssue) throw new Error(ratesIssue);
             if (source.fingerprint_patterns?.length) {
               const fingerprint = sourceFingerprint(text, source.fingerprint_patterns);
               const baseline = baselines?.[source.id];
