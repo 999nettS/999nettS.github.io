@@ -152,7 +152,14 @@ async function readAuditResource(response){
 }
 
 async function runLiveAudit(assets){
-  if(!Array.isArray(assets)||assets.length<1||assets.length>25||assets.some(asset=>typeof asset!=='string'||asset.includes('..')||asset.includes(':')||asset.startsWith('/')||!/^[a-z0-9][a-z0-9._/-]*$/i.test(asset))){self.postMessage({type:'live-complete',ok:false,checked:0,failed:1,results:[],summary:'The requested asset list was rejected.'});return;}
+  const validAssets=Array.isArray(assets)&&assets.length>=1&&assets.length<=25
+    &&new Set(assets).size===assets.length
+    &&assets.every(asset=>typeof asset==='string'&&!asset.includes('..')&&/^[a-z0-9][a-z0-9._/-]*$/i.test(asset));
+  if(!validAssets){
+    self.postMessage({type:'live-complete',ok:false,checked:0,failed:1,results:[],
+      summary:'The requested asset list was rejected.'});
+    return;
+  }
   const startedAt=Date.now();
   const results=new Array(assets.length);
   const sourceRecords=new Map();
