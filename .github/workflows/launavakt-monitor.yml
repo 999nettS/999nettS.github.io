@@ -88,6 +88,7 @@ jobs:
                   throw Object.assign(new Error('HTTP ' + response.status
                     + (deferred ? ': source requested a later retry' : '')), {
                     permanent: !retryable || deferred,
+                    deferredMs: deferred ? Math.min(requestedDelay, 86400000) : 0,
                     retryDelay: retryable && requestedDelay > 0 ? requestedDelay : 0
                   });
                 }
@@ -119,7 +120,7 @@ jobs:
             await assert.rejects(fetchChecked('https://official.test/', async () => {
               requests++;
               return new Response(null, { status: 429, headers: { 'retry-after': header } });
-            }), /source requested a later retry/);
+            }), error => error.deferredMs > 0 && /source requested a later retry/.test(error.message));
             assert.equal(requests, 1);
           }
           console.log('Monitor redirect, response-limit and retry self-tests passed');
@@ -243,7 +244,15 @@ jobs:
             }]);
           }
           const results = await Promise.allSettled(checks.map(([, check]) => check()));
-          results.forEach((result, i) => console.log(checks[i][0], result.status === 'fulfilled' ? 'PASS' : result.reason.message));
+          function describeResult(result) {
+            if (result.status === 'fulfilled') return 'PASS';
+            const error = result.reason;
+            if (error?.deferredMs > 0) return 'DEFERRED · retry after ' + Math.ceil(error.deferredMs / 1000) + ' seconds · ' + error.message;
+            return 'FAIL · ' + (error?.message || String(error));
+          }
+          assert.equal(describeResult({ status: 'rejected', reason: { deferredMs: 120000, message: 'HTTP 429' } }),
+            'DEFERRED · retry after 120 seconds · HTTP 429');
+          results.forEach((result, i) => console.log(checks[i][0], describeResult(result)));
           if (results.some(result => result.status === 'rejected')) process.exitCode = 1;
           JS
       - name: Summarize monitor evidence
