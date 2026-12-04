@@ -6,6 +6,11 @@ on:
       - 'data/rates.json'
       - 'data/watch.json'
       - 'data/source-baselines.json'
+      - 'app.html'
+      - 'payslip-check.html'
+      - 'pension-check.html'
+      - 'take-home-calculator.html'
+      - 'quality-center.html'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -238,10 +243,22 @@ jobs:
               if (fingerprint !== baseline.fingerprint) throw new Error('Official baseline changed');
             }
           }]);
-          for (const page of ['app.html', 'payslip-check.html', 'pension-check.html', 'take-home-calculator.html', 'quality-center.html']) {
-            checks.push([page, async () => {
-              if (!(await fetchChecked(base + page)).includes('<main')) throw new Error('Page content missing');
-            }]);
+          const requiredPages = {
+            'app.html': 'payslip-check.html',
+            'payslip-check.html': 'document-check.mjs',
+            'pension-check.html': 'document-check.mjs',
+            'take-home-calculator.html': 'data-net-form',
+            'quality-center.html': 'quality-center.js'
+          };
+          function verifyPage(body, marker) {
+            if (!/<main(?:\s|>)/i.test(body) || !body.includes(marker)) throw new Error('Required page structure missing');
+          }
+          assert.throws(() => verifyPage('<main>Placeholder</main>', 'data-net-form'), /Required page structure/);
+          for (const [page, marker] of Object.entries(requiredPages)) {
+            checks.push(['live ' + page, async () => verifyPage(await fetchChecked(base + page), marker)]);
+            if (draftPush) {
+              checks.push(['draft ' + page, async () => verifyPage(await fetchChecked(configurationBase + page), marker)]);
+            }
           }
           const results = await Promise.allSettled(checks.map(([, check]) => check()));
           function describeResult(result) {
