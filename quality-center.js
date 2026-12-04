@@ -136,7 +136,16 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     return {state,recovered,regressed,changed,summary};
   }
   function renderTrend(trend){const node=byId('worker-trend');if(!node)return;node.dataset.state=trend?.state||'unknown';node.textContent=trend?.summary||'No comparison available yet.'}
-  function chooseAdvisorFocus(audit){const affected=[...(audit?.results||[]).filter(item=>!item.ok).map(item=>item.asset),...(audit?.trend?.changed||[])];if(affected.some(asset=>/rates|watch|baseline|iceland-rules|official-routing/.test(asset)))return'accuracy';if(affected.some(asset=>/privacy|terms|document-security/.test(asset)))return'privacy';if(affected.some(asset=>/style|manifest|sw\.js/.test(asset)))return'mobile';return'release'}
+  function chooseAdvisorFocus(audit){
+    const failures=(audit?.results||[]).filter(item=>!item.ok);
+    const actionable=failures.filter(item=>!(item.retry_after_ms>0));
+    const affected=failures.length?(actionable.length?actionable:failures).map(item=>item.asset)
+      :audit?.trend?.changed||[];
+    if(affected.some(asset=>/privacy|terms|document-security/.test(asset)))return 'privacy';
+    if(affected.some(asset=>/rates|watch|baseline|iceland-rules|official-routing|calculator/.test(asset)))return 'accuracy';
+    if(affected.some(asset=>/style|manifest|sw\.js/.test(asset)))return 'mobile';
+    return 'release';
+  }
   async function loadSourceCoverage(){
     const list=byId('monitor-source-list'),summary=byId('monitor-source-summary');if(!list||!summary)return;
     sourceCoverageRequest?.abort();
