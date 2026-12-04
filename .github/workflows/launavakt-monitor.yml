@@ -33,6 +33,7 @@ jobs:
         run: |
           node --input-type=module <<'JS' 2>&1 | tee "$RUNNER_TEMP/launavakt-monitor.log"
           import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
           import { createHash } from 'node:crypto';
           const base = 'https://999netts.github.io/';
           const draftPush = process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF !== 'refs/heads/main';
@@ -265,12 +266,26 @@ jobs:
               checks.push(['draft ' + page, async () => verifyPage(await fetchChecked(configurationBase + page), marker)]);
             }
           }
+          function verifyScript(body, marker, isModule) {
+            if (!body.includes(marker)) throw new Error('Required script entry point missing');
+            const mode = isModule ? 'module' : 'commonjs';
+            const check = spawnSync(process.execPath, ['--check', '--input-type=' + mode], {
+              input: body, encoding: 'utf8', timeout: 5000
+            });
+            if (check.error) throw new Error('Script syntax check could not complete');
+            if (check.status !== 0) {
+              const reason = check.stderr.split('\n').find(line => line.startsWith('SyntaxError:'));
+              throw new Error(reason || 'Script syntax invalid');
+            }
+          }
+          assert.throws(() => verifyScript('function advisor( {', 'advisor', false), /SyntaxError/);
+          verifyScript('export const calculator = 1;', 'calculator', true);
           const requiredScripts = {"quality-center.js":"advisor-review","quality-worker.js":"advisor-complete","calculator.js":"calculateTakeHome","calculator-core.mjs":"calculateBracketTax","sw.js":"X-NEX-Live-Audit"};
           if (draftPush) {
             for (const [asset, marker] of Object.entries(requiredScripts)) {
               checks.push(['draft ' + asset, async () => {
                 const body = await fetchChecked(configurationBase + asset);
-                if (!body.includes(marker)) throw new Error('Required script entry point missing');
+                verifyScript(body, marker, asset.endsWith('.mjs') || asset === 'calculator.js');
               }]);
             }
           }
