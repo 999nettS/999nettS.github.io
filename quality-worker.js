@@ -170,9 +170,17 @@ async function runLiveAudit(assets){
   const results=new Array(assets.length);
   const sourceRecords=new Map();
   let completed=0;
+  let hostPauseUntil=0;
   async function check(index){
     const asset=assets[index],resourceStartedAt=Date.now();let ok=false,status=0,details='Resource unavailable',attempts=0,fingerprint='',source_bytes=0,retry_after_ms=0,failure_kind='';
     while(attempts<2&&!ok){
+      const hostDelay=hostPauseUntil-Date.now();
+      if(hostDelay>0){
+        details='Check deferred because the host requested a pause';
+        retry_after_ms=hostDelay;
+        failure_kind='host-rate-limit';
+        break;
+      }
       attempts+=1;
       let retryDelay=200;
       const controller=new AbortController();
@@ -230,6 +238,9 @@ async function runLiveAudit(assets){
               :Date.parse(retryAfter)-Date.now();
             if(requestedDelay>1000){
               retry_after_ms=Math.min(requestedDelay,86400000);
+              if(status===429){
+                hostPauseUntil=Math.max(hostPauseUntil,Date.now()+retry_after_ms);
+              }
               details+= ' · The host requested a later retry';
               break;
             }
@@ -243,7 +254,8 @@ async function runLiveAudit(assets){
       if(attempts<2&&retryDelay>0)await new Promise(resolve=>setTimeout(resolve,retryDelay));
     }
     const duration_ms=Math.max(0,Date.now()-resourceStartedAt);
-    const result={asset,ok,status,details,attempts,duration_ms,
+    const result={asset,ok,status,details,duration_ms,
+      ...(attempts?{attempts}:{}),
       ...(fingerprint?{fingerprint}:{}),...(source_bytes?{source_bytes}:{}),
       ...(retry_after_ms?{retry_after_ms}:{}),...(failure_kind?{failure_kind}:{})};
     results[index]=result;
