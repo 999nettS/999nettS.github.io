@@ -313,6 +313,9 @@ jobs:
               if (fingerprint !== baseline.fingerprint) throw new Error('Official baseline changed');
             }
           }]);
+          checks.push(['official calculator fallback', async () => {
+            await fetchChecked('https://www.skatturinn.is/einstaklingar/reiknivelar/reiknivel-stadgreidslu/');
+          }]);
           const requiredPages = {
             'app.html': 'payslip-check.html',
             'payslip-check.html': 'document-check.mjs',

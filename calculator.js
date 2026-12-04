@@ -22,9 +22,22 @@ async function loadRates(signal){
 }
 
 function showError(message){
+  const is=document.documentElement.lang==='is';
+  const heading=is?'Reiknivél ekki tiltæk':'Calculator unavailable';
+  const explanation=is?'Ekkert mat var reiknað.':'No estimate was produced.';
+  const label=is?'Opna reiknivél Skattsins':'Open the official Skatturinn calculator (Icelandic)';
+  const icelandicMessages={
+    'Verified rates for the current tax year are unavailable.':'Staðfest skatthlutföll fyrir núverandi ár eru ekki tiltæk.',
+    'The published rates file is incomplete or invalid.':'Birta skattataflan er ófullnægjandi eða ógild.',
+    'An official source link in the rates file is invalid.':'Slóð á opinbera heimild er ógild.',
+    'Rates could not be loaded.':'Ekki tókst að sækja skatthlutföllin.',
+    'The rates request took too long. Please try again.':'Of langan tíma tók að sækja skatthlutföllin. Reyndu aftur.'
+  };
   result.hidden=false;
-  result.innerHTML=`<h2>Calculator unavailable</h2><p data-calculator-error></p><p>No estimate was produced. Please use the official Skatturinn calculator instead.</p>`;
-  result.querySelector('[data-calculator-error]').textContent=message;
+  result.innerHTML=`<h2>${heading}</h2><p data-calculator-error></p><p>${explanation} <a href="https://www.skatturinn.is/einstaklingar/reiknivelar/reiknivel-stadgreidslu/" hreflang="is" target="_blank" rel="noopener noreferrer">${label}</a></p>`;
+  result.querySelector('[data-calculator-error]').textContent=is
+    ?icelandicMessages[message]||'Ekki tókst að reikna áætlunina. Athugaðu innsláttinn og reyndu aftur.'
+    :message;
   result.focus();
 }
 

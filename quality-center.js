@@ -420,9 +420,12 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     text('browser-worker-status',summary);
     const time=new Date(audit.completed_at).toLocaleTimeString(is?'is-IS':undefined);
     const recovered=audit.recovered_on_retry||0;
-    text('worker-run-meta',is
-      ?`${time} · ${audit.duration_ms} ms · ${audit.failed} mistókust · ${recovered} náðust í endurprófun`
-      :`${time} · ${audit.duration_ms} ms · ${audit.failed} failed · ${recovered} recovered`);
+    const deferred=audit.results.filter(item=>item.failure_kind==='host-rate-limit'&&!item.attempts).length;
+    const failed=audit.failed-deferred;
+    const counts=is
+      ?`${failed} mistókust · ${recovered} náðust í endurprófun${deferred?` · ${deferred} bíða`:''}`
+      :`${failed} failed · ${recovered} recovered${deferred?` · ${deferred} deferred before request`:''}`;
+    text('worker-run-meta',`${time} · ${audit.duration_ms} ms · ${counts}`);
   }
   async function loadStatus({preserveInteraction=false}={}){
     const refresh=byId('refresh-quality');if(refresh)refresh.disabled=true;

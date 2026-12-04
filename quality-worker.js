@@ -282,7 +282,13 @@ async function runLiveAudit(assets){
     }
   }
   const failed=results.filter(item=>!item.ok).length,recovered_on_retry=results.filter(item=>item.ok&&item.attempts>1).length,ok=failed===0;
-  self.postMessage({type:'live-complete',ok,checked:results.length,failed,recovered_on_retry,results,duration_ms:Math.max(0,Date.now()-startedAt),completed_at:new Date().toISOString(),summary:ok?`Live website check passed for ${results.length} required resources${recovered_on_retry?`; ${recovered_on_retry} recovered on retry`:''}.`:`Live website check found ${failed} unavailable resource${failed===1?'':'s'}${recovered_on_retry?`; ${recovered_on_retry} recovered on retry`:''}.`});
+  const queued=results.filter(item=>item.failure_kind==='host-rate-limit'&&!item.attempts).length;
+  const recoveredNote=recovered_on_retry?`; ${recovered_on_retry} recovered on retry`:'';
+  const summary=ok?`Live website check passed for ${results.length} required resources${recoveredNote}.`
+    :queued?`Live website check needs follow-up on ${failed} resources, including ${queued} deferred before a request was sent.`
+    :`Live website check found ${failed} unavailable resource${failed===1?'':'s'}${recoveredNote}.`;
+  self.postMessage({type:'live-complete',ok,checked:results.length,failed,recovered_on_retry,results,
+    duration_ms:Math.max(0,Date.now()-startedAt),completed_at:new Date().toISOString(),summary});
 }
 
 function fingerprintSource(source){
