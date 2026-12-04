@@ -7,6 +7,8 @@ on:
       - 'data/watch.json'
       - 'data/source-baselines.json'
       - 'app.html'
+      - 'style.css'
+      - 'data/quality-status.json'
       - 'payslip-check.html'
       - 'pension-check.html'
       - 'take-home-calculator.html'
@@ -20,6 +22,9 @@ on:
       - 'payslip-evidence.mjs'
       - 'pension-evidence.mjs'
       - 'official-routing.mjs'
+      - 'app-v2.js'
+      - 'home-copy.js'
+      - 'i18n/**'
       - 'sw.js'
   schedule:
     - cron: '17 */6 * * *'
@@ -177,7 +182,9 @@ jobs:
             const credit = rates.personal_tax_credit?.monthly;
             if (!validBands || !Number.isSafeInteger(credit) || credit < 0
                 || !validRate(rates.mandatory_pension?.employer_rate)
-                || !validRate(rates.supplementary_pension?.typical_employer_match)) {
+                || !validRate(rates.supplementary_pension?.typical_employer_match)
+                || !validRate(rates.pension_tax_deductions?.mandatory_max_rate)
+                || !validRate(rates.pension_tax_deductions?.supplementary_max_rate)) {
               throw new Error('data/rates.json has incomplete or invalid calculator values');
             }
           }
@@ -249,10 +256,17 @@ jobs:
           // Compare calculator assumptions in their official context so an unrelated
           // mention of the same figure cannot satisfy the check.
           function comparePublishedRates(id,text,rates){
-            if(!rates||!['tax_brackets','tax_credit','pension'].includes(id))return '';
+            if(!rates||!['tax_brackets','tax_credit','pension','pension_tax_deductions'].includes(id))return '';
             const readAmount=value=>Number(value.replace(/[,.\s]/g,''));
             const readPercent=value=>Number(value.replace(',','.'));
             const matchesRate=(percent,rate)=>Math.abs(readPercent(percent)-rate*100)<1e-8;
+            if(id==='pension_tax_deductions'){
+              const rule=text.match(/mandatory payments to pension.{0,40}?([\d]+(?:[.,]\d+)?)% of total employment income.{0,100}?voluntary pension insurance premiums of up to ([\d]+(?:[.,]\d+)?)%/i);
+              if(!rule)return 'Could not verify Skatturinn’s employee pension deduction limits';
+              const caps=rates.pension_tax_deductions;
+              return matchesRate(rule[1],caps?.mandatory_max_rate)&&matchesRate(rule[2],caps?.supplementary_max_rate)?''
+                :'Configured pension deduction limits differ from Skatturinn’s official guidance';
+            }
             if(id==='pension'){
               const rule=text.match(/the general rule is that the wage earner pays ([\d]+(?:[.,]\d+)?)%[^.]{0,120}the matching contribution of the wage payer is ([\d]+(?:[.,]\d+)?)%/i);
               if(!rule)return 'Could not read the general employee and employer pension rates in the official guidance.';
@@ -316,6 +330,24 @@ jobs:
           checks.push(['official calculator fallback', async () => {
             await fetchChecked('https://www.skatturinn.is/einstaklingar/reiknivelar/reiknivel-stadgreidslu/');
           }, 'skatturinn.is']);
+          const releaseAssets = ['app.html', 'payslip-check.html', 'pension-check.html', 'calculator-core.mjs',
+            'document-check.mjs', 'payslip-evidence.mjs', 'pension-evidence.mjs', 'quality-center.js', 'quality-worker.js',
+            'style.css', 'sw.js', 'take-home-calculator.html', 'calculator.js', 'data/rates.json'];
+          const quality = await read('data/quality-status.json');
+          const checksums = quality.asset_sha256;
+          if (!releaseAssets.every(asset => /^[a-f0-9]{64}$/.test(checksums?.[asset] || ''))) {
+            throw new Error('Release quality record is missing asset checksums');
+          }
+          function verifyAssetChecksum(asset, body) {
+            if (!releaseAssets.includes(asset)) return;
+            const actual = createHash('sha256').update(body.replace(/^\uFEFF/, '')).digest('hex');
+            if (actual !== checksums[asset]) throw new Error('Asset content differs from this release’s checksum');
+          }
+          assert.throws(() => verifyAssetChecksum('app.html', 'Unexpected content'), /checksum/);
+          checks.push([(draftRun ? 'draft ' : 'live ') + 'calculator rate data checksum', async () =>
+            verifyAssetChecksum('data/rates.json', await fetchChecked(configurationBase + 'data/rates.json'))]);
+          checks.push([(draftRun ? 'draft ' : 'live ') + 'stylesheet checksum', async () =>
+            verifyAssetChecksum('style.css', await fetchChecked(configurationBase + 'style.css'))]);
           const requiredPages = {
             'app.html': 'payslip-check.html',
             'payslip-check.html': 'document-check.mjs',
@@ -327,10 +359,21 @@ jobs:
             if (!/<main(?:\s|>)/i.test(body) || !body.includes(marker)) throw new Error('Required page structure missing');
           }
           assert.throws(() => verifyPage('<main>Placeholder</main>', 'data-net-form'), /Required page structure/);
+          checks.push(['live home page', async () => verifyPage(await fetchChecked(base), 'payslip-check.html')]);
+          if (draftRun) checks.push(['draft home page', async () =>
+            verifyPage(await fetchChecked(configurationBase + 'index.html'), 'payslip-check.html')]);
           for (const [page, marker] of Object.entries(requiredPages)) {
-            checks.push(['live ' + page, async () => verifyPage(await fetchChecked(base + page), marker)]);
+            checks.push(['live ' + page, async () => {
+              const body = await fetchChecked(base + page);
+              verifyPage(body, marker);
+              if (!draftRun) verifyAssetChecksum(page, body);
+            }]);
             if (draftRun) {
-              checks.push(['draft ' + page, async () => verifyPage(await fetchChecked(configurationBase + page), marker)]);
+              checks.push(['draft ' + page, async () => {
+                const body = await fetchChecked(configurationBase + page);
+                verifyPage(body, marker);
+                verifyAssetChecksum(page, body);
+              }]);
             }
           }
           function verifyScript(body, marker, isModule) {
@@ -353,15 +396,47 @@ jobs:
             "payslip-evidence.mjs": "assessPayslipCompleteness",
             "pension-evidence.mjs": "analyzePensionEvidence",
             "official-routing.mjs": "getOfficialRoute",
+            "app-v2.js": "beforeinstallprompt",
+            "home-copy.js": "data-home-copy",
           };
           for (const [asset, marker] of Object.entries(requiredScripts)) {
             const isModule = asset.endsWith('.mjs') || asset === 'calculator.js';
             const liveMarker = asset === 'sw.js' ? 'respondWith' : marker;
-            checks.push(['live ' + asset, async () => verifyScript(await fetchChecked(base + asset, fetch, isModule), liveMarker, isModule)]);
+            checks.push(['live ' + asset, async () => {
+              const body = await fetchChecked(base + asset, fetch, true);
+              verifyScript(body, liveMarker, isModule);
+              if (!draftRun) verifyAssetChecksum(asset, body);
+            }]);
             if (draftRun) {
-              checks.push(['draft ' + asset, async () => verifyScript(await fetchChecked(configurationBase + asset), marker, isModule)]);
+              checks.push(['draft ' + asset, async () => {
+                const body = await fetchChecked(configurationBase + asset);
+                verifyScript(body, marker, isModule);
+                verifyAssetChecksum(asset, body);
+              }]);
             }
           }
+          function verifyLanguageSources(languages, glossary) {
+            const entries = languages?.languages;
+            if (languages?.source !== 'en' || !Array.isArray(entries)
+                || new Set(entries.map(entry => entry?.code)).size !== entries.length
+                || !['en', 'is'].every(code => entries.some(entry => entry?.code === code && entry.status === 'published'))) {
+              throw new Error('Public language registry must include reviewed English and Icelandic entries');
+            }
+            const terms = glossary?.terms;
+            if (glossary?.source_language !== 'en' || !Array.isArray(terms) || terms.length < 7
+                || new Set(terms.map(term => term?.key)).size !== terms.length
+                || !terms.every(term => ['en', 'is'].every(language => typeof term?.[language] === 'string' && term[language].trim()))) {
+              throw new Error('Public glossary contains missing or duplicate English and Icelandic terms');
+            }
+          }
+          assert.throws(() => verifyLanguageSources({source:'en',languages:[]}, {}), /Public language registry/);
+          const verifyLanguagesAt = async (origin) => {
+            const documents = await Promise.all(['i18n/languages.json', 'i18n/glossary.json']
+              .map(async file => JSON.parse(await fetchChecked(origin + file))));
+            verifyLanguageSources(...documents);
+          };
+          checks.push(['live language registry and glossary', () => verifyLanguagesAt(base)]);
+          if (draftRun) checks.push(['draft language registry and glossary', () => verifyLanguagesAt(configurationBase)]);
           async function runChecks(checks, limit = 4) {
             const results = new Array(checks.length), grouped = new Map();
             for (const [index, check] of checks.entries()) {

@@ -1,5 +1,27 @@
 export function calculateBracketTax(taxableIncome,brackets){let tax=0;const lines=[];for(const bracket of brackets){const amount=Math.max(0,Math.min(taxableIncome,bracket.to??Infinity)-bracket.from);if(!amount)continue;const part=Math.round(amount*bracket.rate);tax+=part;lines.push({amount,rate:bracket.rate,tax:part})}return{tax,lines}}
-export function calculateTakeHome(input,rates){const gross=Number(input.gross),creditUse=Number(input.creditUse)/100,mandatory=Number(input.mandatory)/100,supplementary=Number(input.supplementary)/100,union=Number(input.union)/100;if(!Number.isFinite(gross)||gross<0||gross>100000000)throw Error('Enter a monthly gross salary between 0 and 100,000,000 ISK.');if(!Number.isFinite(creditUse)||creditUse<0||creditUse>1||[mandatory,supplementary,union].some(value=>!Number.isFinite(value)||value<0||value>.2)||mandatory+supplementary+union>=1)throw Error('One of the percentage fields is invalid or outside the supported calculator range.');const employeePension=Math.round(gross*mandatory),supplementaryPension=Math.round(gross*supplementary),taxable=Math.max(0,gross-employeePension-supplementaryPension),taxCalculation=calculateBracketTax(taxable,rates.withholding_tax.brackets),credit=Math.min(taxCalculation.tax,Math.round(rates.personal_tax_credit.monthly*creditUse)),withholding=Math.max(0,taxCalculation.tax-credit),unionDues=Math.round(gross*union),net=gross-employeePension-supplementaryPension-withholding-unionDues,employerMandatory=Math.round(gross*rates.mandatory_pension.employer_rate),typicalMatch=supplementary>0?Math.round(gross*rates.supplementary_pension.typical_employer_match):0;return{gross,creditUse,mandatory,supplementary,union,employeePension,supplementaryPension,taxable,taxCalculation,credit,withholding,unionDues,net,employerMandatory,typicalMatch}}
+export function calculateTakeHome(input,rates){
+  const gross=Number(input.gross),creditUse=Number(input.creditUse)/100;
+  const mandatory=Number(input.mandatory)/100,supplementary=Number(input.supplementary)/100,union=Number(input.union)/100;
+  if(!Number.isFinite(gross)||gross<0||gross>100000000)throw Error('Enter a monthly gross salary between 0 and 100,000,000 ISK.');
+  if(!Number.isFinite(creditUse)||creditUse<0||creditUse>1
+      ||[mandatory,supplementary,union].some(value=>!Number.isFinite(value)||value<0||value>.2)
+      ||mandatory+supplementary+union>=1)throw Error('One of the percentage fields is invalid or outside the supported calculator range.');
+
+  const employeePension=Math.round(gross*mandatory),supplementaryPension=Math.round(gross*supplementary);
+  const caps=rates.pension_tax_deductions;
+  const deductiblePension=Math.min(employeePension,Math.round(gross*caps.mandatory_max_rate))
+    +Math.min(supplementaryPension,Math.round(gross*caps.supplementary_max_rate));
+  const pensionAboveTaxCap=employeePension+supplementaryPension-deductiblePension;
+  const taxable=Math.max(0,gross-deductiblePension);
+  const taxCalculation=calculateBracketTax(taxable,rates.withholding_tax.brackets);
+  const credit=Math.min(taxCalculation.tax,Math.round(rates.personal_tax_credit.monthly*creditUse));
+  const withholding=Math.max(0,taxCalculation.tax-credit),unionDues=Math.round(gross*union);
+  const net=gross-employeePension-supplementaryPension-withholding-unionDues;
+  const employerMandatory=Math.round(gross*rates.mandatory_pension.employer_rate);
+  const typicalMatch=supplementary>0?Math.round(gross*rates.supplementary_pension.typical_employer_match):0;
+  return {gross,creditUse,mandatory,supplementary,union,employeePension,supplementaryPension,deductiblePension,
+    pensionAboveTaxCap,taxable,taxCalculation,credit,withholding,unionDues,net,employerMandatory,typicalMatch};
+}
 
 export function validatePublishedRates(rates,year=new Date().getUTCFullYear()){
   if(rates?.jurisdiction!=='Iceland'||rates.year!==year){
@@ -14,9 +36,11 @@ export function validatePublishedRates(rates,year=new Date().getUTCFullYear()){
   });
   const validRate=value=>Number.isFinite(value)&&value>=0&&value<=1;
   const credit=rates.personal_tax_credit?.monthly;
+  const caps=rates.pension_tax_deductions;
   if(!validBrackets||!Number.isSafeInteger(credit)||credit<0
       ||!validRate(rates.mandatory_pension?.employer_rate)
       ||!validRate(rates.supplementary_pension?.typical_employer_match)
+      ||!validRate(caps?.mandatory_max_rate)||!validRate(caps?.supplementary_max_rate)
       ||typeof rates.last_verified!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(rates.last_verified)){
     throw Error('The published rates file is incomplete or invalid.');
   }
@@ -32,6 +56,7 @@ export function validatePublishedRates(rates,year=new Date().getUTCFullYear()){
   return {
     tax:officialLink(rates.withholding_tax.source_url,'skatturinn.is'),
     credit:officialLink(rates.personal_tax_credit.source_url,'skatturinn.is'),
-    pension:officialLink(rates.mandatory_pension.source_url,'lifeyrismal.is')
+    pension:officialLink(rates.mandatory_pension.source_url,'lifeyrismal.is'),
+    pensionDeductions:officialLink(caps.source_url,'skatturinn.is')
   };
 }

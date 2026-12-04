@@ -9,6 +9,16 @@ export function getOfficialRoute(union=''){
   return route?{...route,verified:true}:{name:String(union).trim()||'Union not identified',agreement:'https://vinnurettur.asi.is/vinnurettarvefur/vinnurettur/icelandic-labour-law/',calculator:'',note:'Identify the union and applicable collective agreement before comparing contractual wage rates.',verified:false};
 }
 
+export function officialRouteSection(union){
+  const route=getOfficialRoute(union);
+  const links=[
+    {href:route.agreement,label:route.verified?'Official wage agreement':'ASÍ employment guidance'},
+    {href:route.calculator,label:'Union wage tools'},
+    {href:route.membership,label:'Official membership fee and minimum'}
+  ].filter(link=>link.href);
+  return{title:'Automated official route',items:[route.name+': '+route.note],links};
+}
+
 export function buildActionLetter({employer='',union='',period='',hours='',missing=[],summary=''}){
   const route=getOfficialRoute(union),recipient=union?`${union} or payroll`:'Payroll or the relevant union',questions=[
     'Which collective agreement and wage table apply to this job and pay period?',

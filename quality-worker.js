@@ -1,4 +1,9 @@
-const MAX_LIVE_ASSETS=28;
+const MAX_LIVE_ASSETS=32;
+const RELEASE_ASSETS=[
+  'app.html','payslip-check.html','pension-check.html','calculator-core.mjs','document-check.mjs',
+  'payslip-evidence.mjs','pension-evidence.mjs','quality-center.js','quality-worker.js','style.css','sw.js',
+  'take-home-calculator.html','calculator.js','data/rates.json'
+];
 const OFFICIAL_SOURCE_HOSTS=new Set([
   'skatturinn.is','lifeyrismal.is','vr.is','efling.is','sameyki.is','vinnurettur.asi.is','island.is'
 ]);
@@ -24,13 +29,13 @@ self.addEventListener('message',event=>{
 });
 
 function runAdvisor(status,audit,focus='release'){
-  const allowedFocus=new Set(['release','privacy','accuracy','mobile']);
+  const allowedFocus=new Set(['release','privacy','accuracy','mobile','language']);
   const validAudit=audit&&Number.isInteger(audit.checked)&&audit.checked>=0&&audit.checked<=MAX_LIVE_ASSETS&&Number.isInteger(audit.failed)&&audit.failed>=0&&audit.failed<=audit.checked&&(!('recovered_on_retry'in audit)||(Number.isInteger(audit.recovered_on_retry)&&audit.recovered_on_retry>=0&&audit.recovered_on_retry<=audit.checked))&&Array.isArray(audit.results)&&audit.results.length===audit.checked&&audit.results.every(item=>item&&typeof item.asset==='string'&&/^[a-z0-9][a-z0-9._/-]*$/i.test(item.asset)&&typeof item.ok==='boolean'&&Number.isInteger(item.status)&&item.status>=0&&item.status<=599&&(!('details'in item)||(typeof item.details==='string'&&item.details.length<=500))&&(!('attempts'in item)||(Number.isInteger(item.attempts)&&item.attempts>=1&&item.attempts<=2))&&(!('duration_ms'in item)||(Number.isInteger(item.duration_ms)&&item.duration_ms>=0&&item.duration_ms<=12000))&&(!('fingerprint'in item)||(typeof item.fingerprint==='string'&&/^[a-f0-9]{8}$/.test(item.fingerprint)))&&(!('source_bytes'in item)||(Number.isInteger(item.source_bytes)&&item.source_bytes>=0&&item.source_bytes<=10000000)))&&audit.failed===audit.results.filter(item=>!item.ok).length&&(!('recovered_on_retry'in audit)||audit.recovered_on_retry===audit.results.filter(item=>item.ok&&item.attempts>1).length);
   const consistentResults=validAudit
     &&new Set(audit.results.map(item=>item.asset)).size===audit.results.length
     &&audit.results.every(item=>!item.ok||(item.status>=200&&item.status<300&&!item.failure_kind));
   if((status!==null&&!validAuditStatus(status))||!consistentResults||!allowedFocus.has(focus)){self.postMessage({type:'advisor-complete',ok:false,focus:allowedFocus.has(focus)?focus:'invalid',recommendations:[],summary:'Advisor rejected invalid or incomplete worker evidence.'});return;}
-  const recommendations=[],issueIds=new Set(),categoryFor=title=>/privacy|security|mask/i.test(title)?'privacy-security':/mobile|offline|interaction/i.test(title)?'experience':/source|rate|fact|watch|baseline/i.test(title)?'official-accuracy':/document|payslip|pension/i.test(title)?'customer-workflow':'release-quality',evidenceFor=title=>{const direct=audit.results.filter(item=>title.includes(item.asset)).map(item=>item.asset);if(direct.length)return direct;if(/privacy|security|mask/i.test(title))return ['privacy.html','terms.html','document-security-core.mjs'];if(/mobile|offline|interaction/i.test(title))return ['style.css','manifest.webmanifest','sw.js'];if(/source|rate|fact|watch|baseline/i.test(title))return ['data/rates.json','data/watch.json','data/source-baselines.json'];if(/document|payslip|pension/i.test(title))return ['payslip-check.html','pension-check.html','document-check.mjs'];return ['data/quality-status.json']},riskFor=priority=>priority==='P0'?'Release could expose a broken or unsafe customer path.':priority==='P1'?'The release decision could rely on incomplete or stale evidence.':'A customer-facing regression could remain undiscovered until manual use.',add=(priority,title,reason,action,doneWhen='A fresh worker or regression run records this check as passing.')=>{const base=(priority+'-'+title).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,72)||'advisor-action';let id=base,index=2;while(issueIds.has(id))id=`${base}-${index++}`;issueIds.add(id);recommendations.push({id,priority,category:categoryFor(title),title,reason,evidence:evidenceFor(title),risk_if_ignored:riskFor(priority),action,done_when:doneWhen})};
+  const recommendations=[],issueIds=new Set(),categoryFor=title=>/language|glossary|translation/i.test(title)?'release-quality':/privacy|security|mask/i.test(title)?'privacy-security':/mobile|offline|interaction/i.test(title)?'experience':/source|rate|fact|watch|baseline/i.test(title)?'official-accuracy':/document|payslip|pension/i.test(title)?'customer-workflow':'release-quality',evidenceFor=title=>{const direct=audit.results.filter(item=>title.includes(item.asset)).map(item=>item.asset);if(direct.length)return direct;if(/language|glossary|translation/i.test(title))return ['home-copy.js','i18n/languages.json','i18n/glossary.json'];if(/privacy|security|mask/i.test(title))return ['privacy.html','terms.html','document-security-core.mjs'];if(/mobile|offline|interaction/i.test(title))return ['style.css','manifest.webmanifest','sw.js'];if(/source|rate|fact|watch|baseline/i.test(title))return ['data/rates.json','data/watch.json','data/source-baselines.json'];if(/document|payslip|pension/i.test(title))return ['payslip-check.html','pension-check.html','document-check.mjs'];return ['data/quality-status.json']},riskFor=priority=>priority==='P0'?'Release could expose a broken or unsafe customer path.':priority==='P1'?'The release decision could rely on incomplete or stale evidence.':'A customer-facing regression could remain undiscovered until manual use.',add=(priority,title,reason,action,doneWhen='A fresh worker or regression run records this check as passing.')=>{const base=(priority+'-'+title).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,72)||'advisor-action';let id=base,index=2;while(issueIds.has(id))id=`${base}-${index++}`;issueIds.add(id);recommendations.push({id,priority,category:categoryFor(title),title,reason,evidence:evidenceFor(title),risk_if_ignored:riskFor(priority),action,done_when:doneWhen})};
   const highImpactAssets=new Set([
     'document-security-core.mjs','privacy.html','document-check.mjs','data/rates.json',
     'calculator-core.mjs','payslip-evidence.mjs','pension-evidence.mjs'
@@ -38,7 +43,9 @@ function runAdvisor(status,audit,focus='release'){
   const blockerOrder=item=>item.retry_after_ms>0?2:highImpactAssets.has(item.asset)?0:1;
   const failedResources=audit.results.filter(item=>!item.ok)
     .sort((first,second)=>blockerOrder(first)-blockerOrder(second));
-  for(const item of failedResources){
+  const wasDeferred=item=>item.failure_kind==='host-rate-limit'&&!item.attempts;
+  const deferredResources=failedResources.filter(wasDeferred);
+  for(const item of failedResources.filter(item=>!wasDeferred(item))){
     const action=item.failure_kind==='baseline-mismatch'
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
       :item.failure_kind==='tax-brackets'
@@ -51,10 +58,20 @@ function runAdvisor(status,audit,focus='release'){
       ?'Verify official rates for the current tax year, update the source data and calculator tests, then rerun the audit.'
       :item.failure_kind==='html-fallback'
       ?'Check the hosting fallback rules and restore the expected asset at this path, then rerun the website worker.'
-      :item.failure_kind==='module-content-type'
-      ?'Serve the JavaScript module with a JavaScript Content-Type on the host, then rerun the website worker.'
+      :item.failure_kind==='script-content-type'
+      ?'Serve the JavaScript file with a JavaScript Content-Type on the host, then rerun the website worker.'
+      :item.failure_kind==='stylesheet-content-type'
+      ?'Serve the stylesheet with a text/css Content-Type on the host, then rerun the website worker.'
+      :item.failure_kind==='release-asset-mismatch'
+      ?'Deploy the files from the same verified release together. Allow the host cache to refresh before checking again.'
+      :item.failure_kind==='release-checksums'
+      ?'Rebuild the release so the quality record contains checksums for the deployed assets, then rerun the website worker.'
       :item.failure_kind==='official-source-url'
       ?'Replace the invalid URL with a direct HTTPS link on an approved official domain. Verify the registry and its baseline together.'
+      :item.failure_kind==='language-metadata'
+      ?'Restore the English and Icelandic language records and verify that additional translations still have the appropriate review status.'
+      :item.failure_kind==='language-glossary'
+      ?'Restore the missing English and Icelandic glossary entries, then check their meaning against the approved source text.'
       :item.failure_kind==='redirect'
       ?'Correct the hosting redirect so this resource is served directly from the expected URL, then rerun the website worker.'
       :item.retry_after_ms>0
@@ -73,6 +90,13 @@ function runAdvisor(status,audit,focus='release'){
     if(item.failure_kind==='baseline-mismatch'||item.failure_kind==='official-source-url'){
       recommendations.at(-1).evidence=['data/watch.json','data/source-baselines.json'];
     }
+  }
+  if(deferredResources.length){
+    add('P0','Resume deferred hosting checks',
+      `The host asked for a pause before the worker could request ${deferredResources.length} required resource${deferredResources.length===1?'':'s'}.`,
+      'Let the host retry window expire. The worker will retry the deferred resources when the Quality Center is active.',
+      'Every deferred resource has a fresh successful response and the advisor records the resulting release decision.');
+    recommendations.at(-1).evidence=deferredResources.map(item=>item.asset);
   }
   if(status?.critical_count>0)add('P0','Stop release for critical findings',`${status.critical_count} critical audit finding${status.critical_count===1?' is':'s are'} recorded.`,'Resolve every critical finding and rerun the full regression suite.');
   if(status&&(status.worker!=='embedded-browser'||status.publication!=='review-required')){
@@ -94,7 +118,8 @@ function runAdvisor(status,audit,focus='release'){
     document_safety:['document-check.mjs','document-intake-core.mjs','document-security-core.mjs','official-routing.mjs'],
     privacy_legal:['privacy.html','terms.html','nav.js','style.css'],
     official_sources:['data/rates.json','data/watch.json','data/source-baselines.json','data/quality-status.json'],
-    offline_mobile:['manifest.webmanifest','sw.js']
+    offline_mobile:['manifest.webmanifest','sw.js','app-v2.js'],
+    language:['home-copy.js','i18n/languages.json','i18n/glossary.json']
   };
   const coverage=Object.fromEntries(Object.entries(evidenceGroups).map(([group,assets])=>[group,{verified:assets.filter(asset=>verified.has(asset)).length,total:assets.length,complete:assets.every(asset=>verified.has(asset))}]));
   const incompleteGroups=Object.entries(coverage).filter(([,result])=>!result.complete);
@@ -109,7 +134,7 @@ function runAdvisor(status,audit,focus='release'){
     'document-check.mjs':'customer document workflow'
   };
   for(const [asset,label] of Object.entries(requiredEvidence))if(!verified.has(asset))add('P1',`Verify ${asset}`,`Release evidence is incomplete without the ${label}.`,'Run the website worker again, inspect the failed resource, and keep the human review gate in place.');
-  const focusActions={release:['Complete release evidence','Release review requires representative scenario and device evidence.','Run the full release gate, retest one payslip and pension record, and record the human go/no-go decision.'],privacy:['Challenge privacy and security boundaries','Privacy review requires observing how the browser handles invalid files and clears or exports document data.','Try unsupported and oversized files, clear private data, inspect browser storage, and confirm exported reports are masked before sharing.'],accuracy:['Confirm dated official facts','Confirm the current rates and agreement terms against the official pages and the scheduled monitor report.','Run the live source monitor, verify changed tax, pension and union facts against primary sources, then require human approval.'],mobile:['Complete mobile and offline checks','Mobile review requires testing touch, keyboard, and offline behavior on representative devices.','Test iPhone-size and tablet layouts, keyboard focus, install, offline reload, return-online behavior and print/export.']};
+  const focusActions={release:['Complete release evidence','Release review requires representative scenario and device evidence.','Run the full release gate, retest one payslip and pension record, and record the human go/no-go decision.'],privacy:['Challenge privacy and security boundaries','Privacy review requires observing how the browser handles invalid files and clears or exports document data.','Try unsupported and oversized files, clear private data, inspect browser storage, and confirm exported reports are masked before sharing.'],accuracy:['Confirm dated official facts','Confirm the current rates and agreement terms against the official pages and the scheduled monitor report.','Run the live source monitor, verify changed tax, pension and union facts against primary sources, then require human approval.'],language:['Verify English and Icelandic text','Correct language metadata does not confirm that every screen switches cleanly or that payroll terminology is clear.','Switch both ways on the main and document screens, compare key glossary terms, and obtain native review for any additional translation.'],mobile:['Complete mobile and offline checks','Mobile review requires testing touch, keyboard, and offline behavior on representative devices.','Test iPhone-size and tablet layouts, keyboard focus, install, offline reload, return-online behavior and print/export.']};
   add('P2',...focusActions[focus]);
   add('P2','Run representative document checks','Check both customer document flows with representative records.','Retest one payslip and one pension record in English and Icelandic source view.');
   if(focus!=='mobile')add('P2','Complete interaction checks','Automated structure checks do not prove every device interaction works.','Verify mobile layout, keyboard navigation, offline reload, masking, copying and private-data clearing.');
@@ -125,7 +150,7 @@ function runAdvisor(status,audit,focus='release'){
   const coverageRatio=totalEvidence?verifiedEvidence/totalEvidence:0;
   const statusFresh=Number.isFinite(ageHours)&&ageHours>=0&&ageHours<=192;
   const liveFresh=!liveEvidenceStale;
-  const deferredAssets=audit.results.filter(item=>!item.ok&&item.failure_kind==='host-rate-limit'&&!item.attempts).length;
+  const deferredAssets=deferredResources.length;
   const attemptedFailures=audit.failed-deferredAssets;
   const confidence=Math.max(0,Math.min(100,Math.round(coverageRatio*70
     +(statusFresh?15:0)+(audit.failed===0&&liveFresh?15:0)-(blocking?50:0))));
@@ -174,6 +199,15 @@ function runAdvisor(status,audit,focus='release'){
 
 const MAX_AUDIT_BYTES=2000000;
 
+async function releaseDigest(source){
+  if(!globalThis.crypto?.subtle)return null;
+  try{
+    const bytes=new TextEncoder().encode(source.replace(/^\uFEFF/,''));
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }catch{return null}
+}
+
 async function readAuditResource(response){
   if(!response.body?.getReader){
     const source=await response.text();
@@ -208,6 +242,7 @@ async function runLiveAudit(assets){
   const startedAt=Date.now();
   const results=new Array(assets.length);
   const sourceRecords=new Map();
+  const releaseDigests=new Map();
   let completed=0;
   let hostPauseUntil=0;
   async function check(index){
@@ -246,10 +281,16 @@ async function runLiveAudit(assets){
             details='The host returned an HTML page instead of the required asset';
             break;
           }
-          if(/\.mjs$/i.test(asset)&&!/^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(type)){
+          if(/\.m?js$/i.test(asset)&&!/^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(type)){
             await response.body?.cancel().catch(()=>{});
-            failure_kind='module-content-type';
-            details='The host did not serve this module with a JavaScript Content-Type';
+            failure_kind='script-content-type';
+            details='The host did not serve this script with a JavaScript Content-Type';
+            break;
+          }
+          if(/\.css$/i.test(asset)&&!/^text\/css(?:\s*;|$)/i.test(type)){
+            await response.body?.cancel().catch(()=>{});
+            failure_kind='stylesheet-content-type';
+            details='The host did not serve this stylesheet with a text/css Content-Type';
             break;
           }
           const {source,bytes}=await readAuditResource(response);
@@ -266,6 +307,11 @@ async function runLiveAudit(assets){
           if(ok&&(asset==='data/watch.json'||asset==='data/source-baselines.json')){
             sourceRecords.set(asset,JSON.parse(source));
           }
+          if(ok&&asset==='data/quality-status.json'){
+            sourceRecords.set(asset,JSON.parse(source).asset_sha256);
+          }else if(ok&&RELEASE_ASSETS.includes(asset)){
+            releaseDigests.set(asset,await releaseDigest(source));
+          }
           break;
         }
         details=response?`Resource returned HTTP ${status}`:'Resource check timed out';
@@ -277,9 +323,7 @@ async function runLiveAudit(assets){
               :Date.parse(retryAfter)-Date.now();
             if(requestedDelay>1000){
               retry_after_ms=Math.min(requestedDelay,86400000);
-              if(status===429){
-                hostPauseUntil=Math.max(hostPauseUntil,Date.now()+retry_after_ms);
-              }
+              hostPauseUntil=Math.max(hostPauseUntil,Date.now()+retry_after_ms);
               details+= ' · The host requested a later retry';
               break;
             }
@@ -314,6 +358,18 @@ async function runLiveAudit(assets){
       result.ok=false;
       result.failure_kind='baseline-mismatch';
       result.details=`Required baselines missing or bound to a different URL: ${missing.map(item=>item.id).join(', ')}`.slice(0,500);
+      self.postMessage({type:'live-correction',asset:result.asset,details:result.details});
+    }
+  }
+  const releaseChecksums=sourceRecords.get('data/quality-status.json');
+  if(releaseChecksums){
+    for(const result of results){
+      if(!result.ok||!RELEASE_ASSETS.includes(result.asset))continue;
+      const verified=releaseDigests.get(result.asset);
+      if(verified===releaseChecksums[result.asset])continue;
+      result.ok=false;
+      result.failure_kind=verified?'release-asset-mismatch':'release-checksums';
+      result.details=verified?'Asset does not match this release’s checksum':'Asset checksum could not be verified in this browser';
       self.postMessage({type:'live-correction',asset:result.asset,details:result.details});
     }
   }
@@ -380,6 +436,8 @@ function validateResource(asset,source){
     'quality-center.html':['Content-Security-Policy','run-live-audit','quality-center.js'],
     'quality-center.js':['runAutomatedAudit','runLiveAudit','new Worker','advisor-review'],
     'quality-worker.js':['runLiveAudit','runAdvisor','validateResource','live-complete'],
+    'app-v2.js':['serviceWorker.register','beforeinstallprompt','appinstalled','data-install'],
+    'home-copy.js':['data-home-copy','nex-language','const copy=','Hladdu upp'],
     'sw.js':['const APP_SHELL=','quality-center.html','payslip-check.html']
   };
   if(required[asset]){const missing=required[asset].filter(marker=>!source.includes(marker));return missing.length?{ok:false,details:`Missing required marker: ${missing.join(', ')}`}:{ok:true,details:`Structure verified (${required[asset].length} checks)`}}
@@ -407,10 +465,13 @@ function validateResource(asset,source){
         details:`Rates are for ${data.year}. The current tax year is ${currentYear}.`};
       const validRate=value=>Number.isFinite(value)&&value>=0&&value<=1;
       const credit=data.personal_tax_credit?.monthly;
+      const caps=data.pension_tax_deductions,deductionSource=cleanHttpsLink(caps?.source_url);
       if(!Number.isSafeInteger(credit)||credit<0||!validRate(data.mandatory_pension?.employer_rate)
-          ||!validRate(data.supplementary_pension?.typical_employer_match)){
+          ||!validRate(data.supplementary_pension?.typical_employer_match)
+          ||!validRate(caps?.mandatory_max_rate)||!validRate(caps?.supplementary_max_rate)
+          ||!['skatturinn.is','www.skatturinn.is'].includes(deductionSource?.hostname)){
         return {ok:false,failure_kind:'calculator-rates',
-          details:'The rates file is missing valid tax credit or employer pension values.'};
+          details:'The rates file needs a valid tax credit, employer pension rate and official pension deduction limits.'};
       }
       return {ok:true,details:'Current-year rates file and source URL format checked'};
     }
@@ -433,7 +494,29 @@ function validateResource(asset,source){
     }
     if(asset==='data/quality-status.json'){
       const ok=validAuditStatus(data)&&data.worker==='embedded-browser'&&data.publication==='review-required';
+      if(ok&&!RELEASE_ASSETS.every(name=>/^[a-f0-9]{64}$/.test(data.asset_sha256?.[name]||''))){
+        return {ok:false,failure_kind:'release-checksums',details:'The release quality record is missing an asset checksum'};
+      }
       return {ok,details:ok?'Audit metadata and human review gate verified':'Audit metadata or review gate is invalid'};
+    }
+    if(asset==='i18n/languages.json'){
+      const entries=Array.isArray(data?.languages)?data.languages:[];
+      const codes=entries.map(entry=>entry?.code);
+      const supported=entries.filter(entry=>entry?.status==='published').map(entry=>entry.code);
+      const ok=data?.source==='en'&&new Set(codes).size===codes.length
+        &&supported.includes('en')&&supported.includes('is')
+        &&entries.every(entry=>/^[a-z]{2,3}$/.test(entry?.code||'')&&typeof entry.name==='string'
+          &&['published','needs_native_review'].includes(entry.status));
+      return {ok,failure_kind:ok?'':'language-metadata',details:ok?'English and Icelandic language metadata verified':'Language metadata is incomplete or uses an invalid review status'};
+    }
+    if(asset==='i18n/glossary.json'){
+      const terms=Array.isArray(data?.terms)?data.terms:[];
+      const keys=terms.map(entry=>entry?.key);
+      const essential=['personal_tax_credit','withholding_tax','pension_fund','trade_union','gross_pay','net_pay','supplementary_pension'];
+      const ok=data?.source_language==='en'&&new Set(keys).size===keys.length
+        &&essential.every(key=>keys.includes(key))
+        &&terms.every(entry=>['en','is'].every(language=>typeof entry?.[language]==='string'&&entry[language].trim()));
+      return {ok,failure_kind:ok?'':'language-glossary',details:ok?'English and Icelandic glossary terms verified':'Glossary is missing required bilingual terms or contains duplicate keys'};
     }
     if(asset==='manifest.webmanifest'){const ok=typeof data.name==='string'&&data.start_url?.includes('app.html')&&Array.isArray(data.icons)&&data.icons.length>=2;return {ok,details:ok?'Install manifest and icons verified':'Install manifest is incomplete'}}
   }catch{return {ok:false,details:'JSON content is invalid'}}
