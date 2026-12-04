@@ -258,14 +258,16 @@ jobs:
               if(!rule)return 'Could not read the general employee and employer pension rates in the official guidance.';
               return matchesRate(rule[1],rates.mandatory_pension?.employee_rate)
                 &&matchesRate(rule[2],rates.mandatory_pension?.employer_rate)?''
-                :'The configured employee or employer mandatory pension rate differs from the official general rule.';
+                :`The configured mandatory pension rates differ from the official general rule of ${readPercent(rule[1])}% employee and ${readPercent(rule[2])}% employer.`;
             }
             if(id==='tax_credit'){
               const pattern=new RegExp(`\\bPersonal tax credit ${rates.year}:\\s*([\\d.,]+(?:\\s\\d{3})*)\\s*(?:ISK|kr\\.)`,'i');
               const match=text.match(pattern);
               if(!match)return 'Could not read the current-year monthly personal tax credit in the official source.';
-              return readAmount(match[1])===rates.personal_tax_credit?.monthly?''
-                :'The configured monthly personal tax credit differs from the official amount for this year.';
+              const officialCredit=readAmount(match[1]);
+              if(!Number.isSafeInteger(officialCredit))return 'The official monthly personal tax credit could not be verified as an ISK amount.';
+              return officialCredit===rates.personal_tax_credit?.monthly?''
+                :`The configured monthly personal tax credit differs from the official ${rates.year} figure of ${officialCredit} ISK.`;
             }
 
             const heading=new RegExp(`\\bIndividuals:\\s*Withholding tax ${rates.year}\\b`,'i');
@@ -286,7 +288,9 @@ jobs:
               return band&&row.from===band.from+(index?1:0)&&row.to===band.to
                 &&matchesRate(row.percent,band.rate);
             });
-            return agrees?'':'The configured withholding thresholds or rates differ from the official monthly bands.';
+            if(agrees)return '';
+            const observed=rows.slice(0,6).map(row=>`${row.to===null?`from ${row.from}`:`${row.from}–${row.to}`} ISK at ${readPercent(row.percent)}%`).join(', ');
+            return `The configured withholding thresholds or rates differ from the official monthly bands. Read from the source: ${observed}${rows.length>6?', plus additional bands':''}.`;
           }
           const checks = sources.map(source => [source.id, async () => {
             const body = await fetchChecked(source.url);

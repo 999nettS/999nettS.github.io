@@ -1,4 +1,7 @@
 const MAX_LIVE_ASSETS=28;
+const OFFICIAL_SOURCE_HOSTS=new Set([
+  'skatturinn.is','lifeyrismal.is','vr.is','efling.is','sameyki.is','vinnurettur.asi.is','island.is'
+]);
 
 function validAuditStatus(value){
   return Boolean(value)&&Number.isFinite(value.score)&&value.score>=0&&value.score<=100
@@ -292,7 +295,8 @@ function cleanHttpsLink(value){
   if(typeof value!=='string')return null;
   try{
     const url=new URL(value);
-    return url.protocol==='https:'&&!url.port&&!url.username&&!url.password?url:null;
+    return url.protocol==='https:'&&!url.port&&!url.username&&!url.password
+      &&OFFICIAL_SOURCE_HOSTS.has(url.hostname.replace(/^www\./,''))?url:null;
   }catch{return null}
 }
 

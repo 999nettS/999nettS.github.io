@@ -1,6 +1,9 @@
 const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key)}catch{return null}},setItem(key,value){try{window.localStorage.setItem(key,value)}catch{}},removeItem(key){try{window.localStorage.removeItem(key)}catch{}}};
 (()=>{
   const byId=id=>document.getElementById(id);
+  const officialSourceHosts=new Set([
+    'skatturinn.is','lifeyrismal.is','vr.is','efling.is','sameyki.is','vinnurettur.asi.is','island.is'
+  ]);
   let currentStatus=null,liveAudit=null,lastCompletedAudit=null,lastAdvisor=null,activeWorker=null,automationTimer=null,automationNextAt=0,automaticFailureRetries=0,checklistText='';
   let cancelAdvisor=()=>{};
   let cancelStatusWorker=()=>{};
@@ -180,7 +183,8 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         ||!baselines||typeof baselines!=='object'||Array.isArray(baselines))throw Error('invalid source configuration');
       const links=watch.map(item=>{
         const url=new URL(item.url);
-        if(url.protocol!=='https:'||url.username||url.password||url.port)throw Error('invalid source link');
+        if(url.protocol!=='https:'||url.username||url.password||url.port
+          ||!officialSourceHosts.has(url.hostname.replace(/^www\./,'')))throw Error('invalid source link');
         return url.href;
       });
       let approved=0,needsBaseline=0;
