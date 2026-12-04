@@ -1,4 +1,4 @@
-const CACHE='nex-launavakt-free-beta-169';
+const CACHE='nex-launavakt-free-beta-171';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
   '/', '/app.html', '/quality-center.html', '/quality-center.js', '/quality-worker.js', '/work-guide.html', '/payslip-guide.html',
@@ -16,9 +16,28 @@ const APP_SHELL=[
   '/vendor/tesseract/worker.min.js'
 ];
 
+const expectsAsset=pathname=>/\.(?:m?js|css|json|webmanifest|png|ico|wasm|gz)$/i.test(pathname);
+const isHtml=response=>/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers.get('content-type')||'');
+
 self.addEventListener('install',event=>{
-  self.skipWaiting();
-  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(APP_SHELL)));
+  event.waitUntil((async()=>{
+    const responses=await Promise.all(APP_SHELL.map(async pathname=>{
+      const response=await fetch(pathname,{cache:'reload',signal:AbortSignal.timeout(NETWORK_TIMEOUT_MS)});
+      if(!response.ok||(expectsAsset(pathname)&&isHtml(response))){
+        await response.body?.cancel().catch(()=>{});
+        throw Error(`Cannot cache required resource: ${pathname}`);
+      }
+      return response;
+    }));
+    const cache=await caches.open(CACHE);
+    const writes=await Promise.allSettled(APP_SHELL.map((pathname,index)=>cache.put(pathname,responses[index])));
+    const failed=writes.find(write=>write.status==='rejected');
+    if(failed){
+      await caches.delete(CACHE);
+      throw failed.reason;
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate',event=>{
@@ -34,12 +53,17 @@ self.addEventListener('fetch',event=>{
   if(url.origin!==location.origin)return;
   // Live checks need the origin response even when an offline copy exists.
   if(event.request.headers.get('X-NEX-Live-Audit')==='1')return;
+  const asset=expectsAsset(url.pathname);
   event.respondWith((async()=>{
     try{
       const controller=new AbortController();
       const timeout=setTimeout(()=>controller.abort(),NETWORK_TIMEOUT_MS);
       let response;
       try{response=await fetch(event.request,{signal:controller.signal})}finally{clearTimeout(timeout)}
+      if(response.ok&&asset&&isHtml(response)){
+        await response.body?.cancel().catch(()=>{});
+        throw Error('Host returned HTML for a required asset');
+      }
       if(response.ok){
         const cache=await caches.open(CACHE);
         await cache.put(event.request,response.clone());
@@ -47,8 +71,8 @@ self.addEventListener('fetch',event=>{
       return response;
     }catch(error){
       const cached=await caches.match(event.request);
-      if(cached)return cached;
-      if(event.request.mode==='navigate')return caches.match('/app.html');
+      if(cached&&(!asset||!isHtml(cached)))return cached;
+      if(!asset&&event.request.mode==='navigate')return caches.match('/app.html');
       return new Response('Offline resource unavailable',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
     }
   })());
