@@ -312,10 +312,10 @@ jobs:
               }
               if (fingerprint !== baseline.fingerprint) throw new Error('Official baseline changed');
             }
-          }]);
+          }, new URL(source.url).hostname.replace(/^www\./, '')]);
           checks.push(['official calculator fallback', async () => {
             await fetchChecked('https://www.skatturinn.is/einstaklingar/reiknivelar/reiknivel-stadgreidslu/');
-          }]);
+          }, 'skatturinn.is']);
           const requiredPages = {
             'app.html': 'payslip-check.html',
             'payslip-check.html': 'document-check.mjs',
@@ -362,12 +362,57 @@ jobs:
               checks.push(['draft ' + asset, async () => verifyScript(await fetchChecked(configurationBase + asset), marker, isModule)]);
             }
           }
-          const results = await Promise.allSettled(checks.map(([, check]) => check()));
+          async function runChecks(checks, limit = 4) {
+            const results = new Array(checks.length), grouped = new Map();
+            for (const [index, check] of checks.entries()) {
+              const key = check[2] ?? index;
+              if (!grouped.has(key)) grouped.set(key, []);
+              grouped.get(key).push({index, check});
+            }
+            const batches = [...grouped.values()];
+            let index = 0;
+            await Promise.all(Array.from({length: Math.min(limit, batches.length)}, async () => {
+              while (index < batches.length) {
+                let hostRetryAt = 0;
+                for (const {index: next, check} of batches[index++]) {
+                  try {
+                    const delay = hostRetryAt - Date.now();
+                    if (delay > 0) throw Object.assign(new Error('The official host requested a pause before this page was checked'), {deferredMs: delay});
+                    await check[1]();
+                    results[next] = {status: 'fulfilled'};
+                  } catch (reason) {
+                    if (reason?.deferredMs > 0) hostRetryAt = Date.now() + reason.deferredMs;
+                    results[next] = {status: 'rejected', reason};
+                  }
+                }
+              }
+            }));
+            return results;
+          }
+          let pendingChecks = 0, peakChecks = 0;
+          const testChecks = Array.from({length: 8}, (_, index) => [String(index), async () => {
+            peakChecks = Math.max(peakChecks, ++pendingChecks);
+            await Promise.resolve();
+            pendingChecks--;
+            if (index === 1) throw new Error('Expected fixture failure');
+          }]);
+          const settled = await runChecks(testChecks);
+          assert.equal(peakChecks, 4);
+          assert.equal(settled[1].status, 'rejected');
+          assert.equal(settled.at(-1).status, 'fulfilled');
+          const paused = await runChecks([
+            ['first source', () => { throw Object.assign(new Error('HTTP 429'), {deferredMs: 120000}); }, 'official.test'],
+            ['second source', () => assert.fail('A deferred host must not be contacted again'), 'official.test']
+          ]);
+          assert.ok(paused[1].reason.deferredMs > 0);
+          const results = await runChecks(checks);
           function describeResult(result) {
             if (result.status === 'fulfilled') return 'PASS';
             const error = result.reason;
             if (error?.deferredMs > 0) return 'DEFERRED · retry after ' + Math.ceil(error.deferredMs / 1000) + ' seconds · ' + error.message;
-            return 'FAIL · ' + (error?.message || String(error));
+            const code = error?.cause?.code;
+            const diagnostic = typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? ' (' + code + ')' : '';
+            return 'FAIL · ' + (error?.message || String(error)) + diagnostic;
           }
           assert.equal(describeResult({ status: 'rejected', reason: { deferredMs: 120000, message: 'HTTP 429' } }),
             'DEFERRED · retry after 120 seconds · HTTP 429');
