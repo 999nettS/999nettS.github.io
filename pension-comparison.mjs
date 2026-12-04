@@ -15,7 +15,8 @@ function finding(rules,rateCheck,payslipCheck,payslipAllowed){
 
 export function buildPensionComparison(evidence,rules){
   const payslipAllowed=evidence.periodCheck==='match';
-  const payslip=value=>payslipAllowed?money(value):evidence.hasPayslipComparison?'Not compared — periods differ':'Not supplied';
+  const withheld=evidence.periodCheck==='difference'?'Not compared — periods differ':'Not compared — matching months needed';
+  const payslip=value=>!Number.isFinite(value)?'Not supplied':payslipAllowed?money(value):withheld;
   const rows=[
     ['Employee mandatory contribution',money(evidence.expectedEmployee),money(evidence.employee.value),payslip(evidence.payslipEmployee),finding(rules,evidence.employeeRateCheck,evidence.payslipEmployeeCheck,payslipAllowed)],
     ['Employer mandatory contribution',money(evidence.expectedEmployer),money(evidence.employer.value),payslip(evidence.payslipEmployer),finding(rules,evidence.employerRateCheck,evidence.payslipEmployerCheck,payslipAllowed)]

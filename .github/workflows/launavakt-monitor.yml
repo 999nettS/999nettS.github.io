@@ -3,41 +3,309 @@ on:
   push:
     paths:
       - '.github/workflows/launavakt-monitor.yml'
+      - 'data/rates.json'
+      - 'data/watch.json'
+      - 'data/source-baselines.json'
+      - 'app.html'
+      - 'style.css'
+      - 'data/quality-status.json'
+      - 'payslip-check.html'
+      - 'pension-check.html'
+      - 'take-home-calculator.html'
+      - 'quality-center.html'
+      - 'quality-center.js'
+      - 'quality-worker.js'
+      - 'calculator.js'
+      - 'calculator-core.mjs'
+      - 'document-check.mjs'
+      - 'document-security-core.mjs'
+      - 'payslip-evidence.mjs'
+      - 'pension-evidence.mjs'
+      - 'official-routing.mjs'
+      - 'app-v2.js'
+      - 'home-copy.js'
+      - 'i18n/**'
+      - 'sw.js'
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
 permissions: {}
+concurrency:
+  group: launavakt-monitor-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Verify website and official sources
+        env:
+          NEX_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
-          node --input-type=module <<'JS'
+          node --input-type=module <<'JS' 2>&1 | tee "$RUNNER_TEMP/launavakt-monitor.log"
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
           import { createHash } from 'node:crypto';
           const base = 'https://999netts.github.io/';
-          async function fetchChecked(url) {
+          const defaultRef = 'refs/heads/' + (process.env.NEX_DEFAULT_BRANCH || 'main');
+          const draftRun = ['push', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME)
+            && process.env.GITHUB_REF?.startsWith('refs/heads/') && process.env.GITHUB_REF !== defaultRef;
+          const revision = process.env.GITHUB_SHA;
+          if (draftRun && !/^[a-f0-9]{40}$/.test(revision || '')) throw new Error('Draft run requires a valid commit SHA');
+          const configurationBase = draftRun
+            ? 'https://raw.githubusercontent.com/999nettS/999nettS.github.io/' + revision + '/'
+            : base;
+          console.log(draftRun ? 'Checking committed draft configuration and live pages' : 'Checking deployed configuration and live pages');
+          async function requestPage(url, signal, fetchImpl = fetch) {
+            const origin = new URL(url);
+            const host = value => value.hostname.replace(/^www\./, '');
+            let target = origin;
+            for (let hop = 0; hop <= 3; hop++) {
+              if (target.protocol !== 'https:' || target.port || target.username || target.password
+                  || host(target) !== host(origin)) throw new Error('Unexpected redirect or invalid HTTPS origin');
+              const response = await fetchImpl(target.href, { redirect: 'manual', signal });
+              if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+              const location = response.headers.get('location');
+              await response.body?.cancel();
+              if (!location || hop === 3) throw new Error('Missing location or too many redirects');
+              target = new URL(location, target);
+            }
+          }
+          const MAX_BODY_BYTES = 4 * 1024 * 1024;
+          async function readBounded(response) {
+            const oversized = Object.assign(new Error('Response exceeded 4 MiB'), { permanent: true });
+            if (Number(response.headers.get('content-length')) > MAX_BODY_BYTES) {
+              await response.body?.cancel();
+              throw oversized;
+            }
+            if (!response.body) return '';
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let bytes = 0;
+            let text = '';
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) return text + decoder.decode();
+                bytes += value.byteLength;
+                if (bytes > MAX_BODY_BYTES) {
+                  await reader.cancel();
+                  throw oversized;
+                }
+                text += decoder.decode(value, { stream: true });
+              }
+            } finally {
+              reader.releaseLock();
+            }
+          }
+          async function fetchChecked(url, fetchImpl = fetch, requireJavaScript = false) {
             for (let attempt = 0; ; attempt++) {
               try {
-                const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                const host = value => new URL(value).hostname.replace(/^www\./, '');
-                if (host(url) !== host(response.url)) throw new Error('Unexpected redirect');
-                return await response.text();
+                const response = await requestPage(url, AbortSignal.timeout(15000), fetchImpl);
+                if (!response.ok) {
+                  const header = (response.headers.get('retry-after') || '').trim();
+                  const requestedDelay = /^\d+$/.test(header)
+                    ? Number(header) * 1000 : Date.parse(header) - Date.now();
+                  const retryable = [408, 429].includes(response.status) || response.status >= 500;
+                  const deferred = retryable && requestedDelay > 2000;
+                  await response.body?.cancel();
+                  throw Object.assign(new Error('HTTP ' + response.status
+                    + (deferred ? ': source requested a later retry' : '')), {
+                    permanent: !retryable || deferred,
+                    deferredMs: deferred ? Math.min(requestedDelay, 86400000) : 0,
+                    retryDelay: retryable && requestedDelay > 0 ? requestedDelay : 0
+                  });
+                }
+                if (requireJavaScript && !/^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+                  await response.body?.cancel();
+                  throw Object.assign(new Error('Expected a JavaScript Content-Type for the live module'), {permanent: true});
+                }
+                return await readBounded(response);
               } catch (error) {
-                if (attempt === 2) throw error;
-                await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+                if (attempt === 2 || error.permanent) throw error;
+                await new Promise(resolve => setTimeout(resolve, Math.max(500 * (attempt + 1), error.retryDelay || 0)));
               }
             }
           }
-          const read = async file => JSON.parse(await fetchChecked(base + file));
+          await assert.rejects(fetchChecked('https://official.test/module.mjs', async () =>
+            new Response('export const value = 1;', {headers: {'Content-Type': 'text/plain'}}), true),
+          /JavaScript Content-Type/);
+          const contacted = [];
+          await assert.rejects(requestPage('https://official.test/', undefined, async (url, options) => {
+            assert.equal(options.redirect, 'manual');
+            contacted.push(url);
+            return new Response(null, { status: 302, headers: {
+              location: contacted.length === 1 ? '/same-domain' : 'https://unexpected.test/'
+            } });
+          }), /Unexpected redirect/);
+          assert.deepEqual(contacted, ['https://official.test/', 'https://official.test/same-domain']);
+          let cancelled = false;
+          const oversizedResponse = new Response(new ReadableStream({
+            start(controller) { controller.enqueue(new Uint8Array(MAX_BODY_BYTES + 1)); },
+            cancel() { cancelled = true; }
+          }));
+          await assert.rejects(readBounded(oversizedResponse), /Response exceeded 4 MiB/);
+          assert.equal(cancelled, true);
+          for (const header of ['120', new Date(Date.now() + 120000).toUTCString()]) {
+            let requests = 0;
+            await assert.rejects(fetchChecked('https://official.test/', async () => {
+              requests++;
+              return new Response(null, { status: 429, headers: { 'retry-after': header } });
+            }), error => error.deferredMs > 0 && /source requested a later retry/.test(error.message));
+            assert.equal(requests, 1);
+          }
+          console.log('Monitor redirect, response-limit and retry self-tests passed');
+          async function read(file) {
+            try {
+              return JSON.parse(await fetchChecked(configurationBase + file));
+            } catch (error) {
+              throw new Error('Cannot verify monitor configuration ' + file + ': ' + error.message);
+            }
+          }
           const [rates, sources, baselines] = await Promise.all([
             read('data/rates.json'), read('data/watch.json'), read('data/source-baselines.json')
           ]);
-          if (rates.year !== new Date().getUTCFullYear()) throw new Error('Tax year requires review');
+          function verifyRates(rates, year) {
+            if (rates?.jurisdiction !== 'Iceland' || !Number.isInteger(rates.year)) {
+              throw new Error('data/rates.json is missing a valid jurisdiction or tax year');
+            }
+            if (rates.year !== year) throw new Error('Published tax year ' + rates.year + ' requires review for ' + year);
+            const bands = rates.withholding_tax?.brackets;
+            const validBands = Array.isArray(bands) && bands.length >= 3 && bands.every((band, index) => {
+              const last = index === bands.length - 1;
+              return Number.isSafeInteger(band?.from) && band.from === (index ? bands[index - 1]?.to : 0)
+                && Number.isFinite(band.rate) && band.rate >= 0 && band.rate <= 1
+                && (last ? band.to === null : Number.isSafeInteger(band.to) && band.to > band.from);
+            });
+            const validRate = value => Number.isFinite(value) && value >= 0 && value <= 1;
+            const credit = rates.personal_tax_credit?.monthly;
+            if (!validBands || !Number.isSafeInteger(credit) || credit < 0
+                || !validRate(rates.mandatory_pension?.employer_rate)
+                || !validRate(rates.supplementary_pension?.typical_employer_match)
+                || !validRate(rates.pension_tax_deductions?.mandatory_max_rate)
+                || !validRate(rates.pension_tax_deductions?.supplementary_max_rate)) {
+              throw new Error('data/rates.json has incomplete or invalid calculator values');
+            }
+          }
+          const year = new Date().getUTCFullYear();
+          verifyRates(rates, year);
+          const damagedRates = structuredClone(rates);
+          damagedRates.withholding_tax.brackets[1].from++;
+          assert.throws(() => verifyRates(damagedRates, year), /invalid calculator values/);
+          console.log('Published calculator values and malformed-bracket self-test passed');
           if (!Array.isArray(sources) || !sources.length) throw new Error('Source registry is empty');
+          const officialHosts = new Set([
+            'skatturinn.is', 'lifeyrismal.is', 'vr.is', 'efling.is', 'sameyki.is',
+            'vinnurettur.asi.is', 'island.is'
+          ]);
+          function verifyOfficialUrl(value) {
+            let url;
+            try { url = new URL(value); } catch {}
+            if (typeof value !== 'string' || url?.protocol !== 'https:' || url.port
+                || url.username || url.password || !officialHosts.has(url.hostname.replace(/^www\./, ''))) {
+              throw new Error('Unapproved official source URL');
+            }
+          }
+          assert.throws(() => verifyOfficialUrl('https://www.skatturinn.is@example.test/'), /Unapproved/);
+          assert.throws(() => verifyOfficialUrl('https://www.skatturinn.is.example.test/'), /Unapproved/);
+          verifyOfficialUrl('https://www.skatturinn.is/');
+          function verifySourceRules(source) {
+            const validTerm = value => typeof value === 'string' && value.trim().length > 0;
+            const terms = source.must_contain;
+            if (!Array.isArray(terms) || !terms.length || !terms.every(group =>
+              Array.isArray(group) ? group.length > 0 && group.every(validTerm) : validTerm(group))) {
+              throw new Error('Missing or invalid required terms');
+            }
+            const patterns = source.fingerprint_patterns;
+            if (patterns === undefined) return;
+            if (!Array.isArray(patterns) || !patterns.every(validTerm)) throw new Error('Invalid fingerprint patterns');
+            for (const pattern of patterns) {
+              let compiled;
+              try { compiled = new RegExp(pattern, 'iu'); } catch {}
+              if (!compiled || compiled.test('')) throw new Error('Invalid fingerprint pattern');
+            }
+          }
+          assert.throws(() => verifySourceRules({ must_contain: [[]] }), /invalid required terms/);
+          assert.throws(() => verifySourceRules({ must_contain: ['rate'], fingerprint_patterns: ['.*'] }), /Invalid fingerprint/);
+          assert.throws(() => verifySourceRules({ must_contain: ['rate'], fingerprint_patterns: ['['] }), /Invalid fingerprint/);
+          const sourceIds = new Set();
+          for (const source of sources) {
+            if (typeof source?.id !== 'string' || !/^[a-z0-9_-]+$/i.test(source.id)) {
+              throw new Error('Official source registry contains an invalid ID');
+            }
+            if (sourceIds.has(source.id)) throw new Error('Duplicate official source ID: ' + source.id);
+            try {
+              verifyOfficialUrl(source.url);
+              verifySourceRules(source);
+            } catch (error) {
+              throw new Error(source.id + ': ' + error.message);
+            }
+            sourceIds.add(source.id);
+          }
+          function sourceFingerprint(text, patterns) {
+            const values = patterns.flatMap(pattern =>
+              (text.match(new RegExp(pattern, 'giu')) || [])
+                .map(value => value.replace(/\s+/g, ' ').trim().toLowerCase()));
+            if (!values.length) throw new Error('No monitored rates, dates or agreement terms matched');
+            return createHash('sha256').update([...new Set(values)].sort().join('\n')).digest('hex');
+          }
+          assert.throws(() => sourceFingerprint('Expected heading still present', ['[0-9]+%']),
+            /No monitored rates/);
+          assert.match(sourceFingerprint('Rate 4%', ['[0-9]+%']), /^[a-f0-9]{64}$/);
+          // Compare calculator assumptions in their official context so an unrelated
+          // mention of the same figure cannot satisfy the check.
+          function comparePublishedRates(id,text,rates){
+            if(!rates||!['tax_brackets','tax_credit','pension','pension_tax_deductions'].includes(id))return '';
+            const readAmount=value=>Number(value.replace(/[,.\s]/g,''));
+            const readPercent=value=>Number(value.replace(',','.'));
+            const matchesRate=(percent,rate)=>Math.abs(readPercent(percent)-rate*100)<1e-8;
+            if(id==='pension_tax_deductions'){
+              const rule=text.match(/mandatory payments to pension.{0,40}?([\d]+(?:[.,]\d+)?)% of total employment income.{0,100}?voluntary pension insurance premiums of up to ([\d]+(?:[.,]\d+)?)%/i);
+              if(!rule)return 'Could not verify Skatturinn’s employee pension deduction limits';
+              const caps=rates.pension_tax_deductions;
+              return matchesRate(rule[1],caps?.mandatory_max_rate)&&matchesRate(rule[2],caps?.supplementary_max_rate)?''
+                :'Configured pension deduction limits differ from Skatturinn’s official guidance';
+            }
+            if(id==='pension'){
+              const rule=text.match(/the general rule is that the wage earner pays ([\d]+(?:[.,]\d+)?)%[^.]{0,120}the matching contribution of the wage payer is ([\d]+(?:[.,]\d+)?)%/i);
+              if(!rule)return 'Could not read the general employee and employer pension rates in the official guidance.';
+              return matchesRate(rule[1],rates.mandatory_pension?.employee_rate)
+                &&matchesRate(rule[2],rates.mandatory_pension?.employer_rate)?''
+                :`The configured mandatory pension rates differ from the official general rule of ${readPercent(rule[1])}% employee and ${readPercent(rule[2])}% employer.`;
+            }
+            if(id==='tax_credit'){
+              const pattern=new RegExp(`\\bPersonal tax credit ${rates.year}:\\s*([\\d.,]+(?:\\s\\d{3})*)\\s*(?:ISK|kr\\.)`,'i');
+              const match=text.match(pattern);
+              if(!match)return 'Could not read the current-year monthly personal tax credit in the official source.';
+              const officialCredit=readAmount(match[1]);
+              if(!Number.isSafeInteger(officialCredit))return 'The official monthly personal tax credit could not be verified as an ISK amount.';
+              return officialCredit===rates.personal_tax_credit?.monthly?''
+                :`The configured monthly personal tax credit differs from the official ${rates.year} figure of ${officialCredit} ISK.`;
+            }
+
+            const heading=new RegExp(`\\bIndividuals:\\s*Withholding tax ${rates.year}\\b`,'i');
+            const title=text.match(heading);
+            const table=title?text.slice(title.index+title[0].length).split(/\bPersonal tax credit per month\b/i,1)[0]:'';
+            const number='([\\d.,]+(?:\\s\\d{3})*)';
+            const percent='([\\d]+(?:[.,]\\d+)?)%';
+            const band=new RegExp(`Income from ${number}\\s*[-–—]\\s*${number}\\s*ISK per\\.? month\\s*${percent}`,'gi');
+            const finalBand=table.match(new RegExp(`Income exceeding ${number}\\s*ISK per\\.? month(?:\\s*\\([^)]*\\))?\\s*${percent}`,'i'));
+            const rows=[...table.matchAll(band)].map(([,from,to,rate])=>({
+              from:readAmount(from),to:readAmount(to),percent:rate
+            }));
+            if(!rows.length||!finalBand)return 'Could not read the current-year withholding bands in the official source.';
+            rows.push({from:readAmount(finalBand[1])+1,to:null,percent:finalBand[2]});
+            const configured=rates.withholding_tax?.brackets;
+            const agrees=Array.isArray(configured)&&configured.length===rows.length&&rows.every((row,index)=>{
+              const band=configured[index];
+              return band&&row.from===band.from+(index?1:0)&&row.to===band.to
+                &&matchesRate(row.percent,band.rate);
+            });
+            if(agrees)return '';
+            const observed=rows.slice(0,6).map(row=>`${row.to===null?`from ${row.from}`:`${row.from}–${row.to}`} ISK at ${readPercent(row.percent)}%`).join(', ');
+            return `The configured withholding thresholds or rates differ from the official monthly bands. Read from the source: ${observed}${rows.length>6?', plus additional bands':''}.`;
+          }
           const checks = sources.map(source => [source.id, async () => {
             const body = await fetchChecked(source.url);
             const text = body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
@@ -46,20 +314,196 @@ jobs:
             if (!source.must_contain.every(group => [].concat(group).some(value => text.includes(value)))) {
               throw new Error('Expected official text changed');
             }
+            const ratesIssue = comparePublishedRates(source.id, text, rates);
+            if (ratesIssue) throw new Error(ratesIssue);
             if (source.fingerprint_patterns?.length) {
-              const values = source.fingerprint_patterns.flatMap(pattern =>
-                (text.match(new RegExp(pattern, 'giu')) || [])
-                  .map(value => value.replace(/\s+/g, ' ').trim().toLowerCase()));
-              const fingerprint = createHash('sha256').update([...new Set(values)].sort().join('\n')).digest('hex');
-              if (fingerprint !== baselines[source.id]?.fingerprint) throw new Error('Official baseline changed');
+              const fingerprint = sourceFingerprint(text, source.fingerprint_patterns);
+              const baseline = baselines?.[source.id];
+              const normalize = value => typeof value === 'string' ? value.replace(/\/$/, '') : '';
+              if (baseline?.id !== source.id || normalize(baseline.url) !== normalize(source.url)
+                  || !/^[a-f0-9]{64}$/.test(baseline.fingerprint || '')) {
+                throw new Error('Approved baseline missing or bound to a different URL');
+              }
+              if (fingerprint !== baseline.fingerprint) throw new Error('Official baseline changed');
             }
-          }]);
-          for (const page of ['app.html', 'payslip-check.html', 'pension-check.html', 'take-home-calculator.html', 'quality-center.html']) {
-            checks.push([page, async () => {
-              if (!(await fetchChecked(base + page)).includes('<main')) throw new Error('Page content missing');
-            }]);
+          }, new URL(source.url).hostname.replace(/^www\./, '')]);
+          checks.push(['official calculator fallback', async () => {
+            await fetchChecked('https://www.skatturinn.is/einstaklingar/reiknivelar/reiknivel-stadgreidslu/');
+          }, 'skatturinn.is']);
+          const releaseAssets = ['app.html', 'payslip-check.html', 'pension-check.html', 'calculator-core.mjs',
+            'document-check.mjs', 'payslip-evidence.mjs', 'pension-evidence.mjs', 'quality-center.js', 'quality-worker.js',
+            'style.css', 'sw.js', 'take-home-calculator.html', 'calculator.js', 'data/rates.json'];
+          const quality = await read('data/quality-status.json');
+          const checksums = quality.asset_sha256;
+          if (!releaseAssets.every(asset => /^[a-f0-9]{64}$/.test(checksums?.[asset] || ''))) {
+            throw new Error('Release quality record is missing asset checksums');
           }
-          const results = await Promise.allSettled(checks.map(([, check]) => check()));
-          results.forEach((result, i) => console.log(checks[i][0], result.status === 'fulfilled' ? 'PASS' : result.reason.message));
+          function verifyAssetChecksum(asset, body) {
+            if (!releaseAssets.includes(asset)) return;
+            const actual = createHash('sha256').update(body.replace(/^\uFEFF/, '')).digest('hex');
+            if (actual !== checksums[asset]) throw new Error('Asset content differs from this release’s checksum');
+          }
+          assert.throws(() => verifyAssetChecksum('app.html', 'Unexpected content'), /checksum/);
+          checks.push([(draftRun ? 'draft ' : 'live ') + 'calculator rate data checksum', async () =>
+            verifyAssetChecksum('data/rates.json', await fetchChecked(configurationBase + 'data/rates.json'))]);
+          checks.push([(draftRun ? 'draft ' : 'live ') + 'stylesheet checksum', async () =>
+            verifyAssetChecksum('style.css', await fetchChecked(configurationBase + 'style.css'))]);
+          const requiredPages = {
+            'app.html': 'payslip-check.html',
+            'payslip-check.html': 'document-check.mjs',
+            'pension-check.html': 'document-check.mjs',
+            'take-home-calculator.html': 'data-net-form',
+            'quality-center.html': 'quality-center.js'
+          };
+          function verifyPage(body, marker) {
+            if (!/<main(?:\s|>)/i.test(body) || !body.includes(marker)) throw new Error('Required page structure missing');
+          }
+          assert.throws(() => verifyPage('<main>Placeholder</main>', 'data-net-form'), /Required page structure/);
+          checks.push(['live home page', async () => verifyPage(await fetchChecked(base), 'payslip-check.html')]);
+          if (draftRun) checks.push(['draft home page', async () =>
+            verifyPage(await fetchChecked(configurationBase + 'index.html'), 'payslip-check.html')]);
+          for (const [page, marker] of Object.entries(requiredPages)) {
+            checks.push(['live ' + page, async () => {
+              const body = await fetchChecked(base + page);
+              verifyPage(body, marker);
+              if (!draftRun) verifyAssetChecksum(page, body);
+            }]);
+            if (draftRun) {
+              checks.push(['draft ' + page, async () => {
+                const body = await fetchChecked(configurationBase + page);
+                verifyPage(body, marker);
+                verifyAssetChecksum(page, body);
+              }]);
+            }
+          }
+          function verifyScript(body, marker, isModule) {
+            if (!body.includes(marker)) throw new Error('Required script entry point missing');
+            const mode = isModule ? 'module' : 'commonjs';
+            const check = spawnSync(process.execPath, ['--check', '--input-type=' + mode], {
+              input: body, encoding: 'utf8', timeout: 5000
+            });
+            if (check.error) throw new Error('Script syntax check could not complete');
+            if (check.status !== 0) {
+              const reason = check.stderr.split('\n').find(line => line.startsWith('SyntaxError:'));
+              throw new Error(reason || 'Script syntax invalid');
+            }
+          }
+          assert.throws(() => verifyScript('function advisor( {', 'advisor', false), /SyntaxError/);
+          verifyScript('export const calculator = 1;', 'calculator', true);
+          const requiredScripts = {"quality-center.js":"advisor-review","quality-worker.js":"advisor-complete","calculator.js":"calculateTakeHome","calculator-core.mjs":"calculateBracketTax","sw.js":"X-NEX-Live-Audit",
+            "document-check.mjs": "analyzePensionEvidence",
+            "document-security-core.mjs": "validateDocumentFile",
+            "payslip-evidence.mjs": "assessPayslipCompleteness",
+            "pension-evidence.mjs": "analyzePensionEvidence",
+            "official-routing.mjs": "getOfficialRoute",
+            "app-v2.js": "beforeinstallprompt",
+            "home-copy.js": "data-home-copy",
+          };
+          for (const [asset, marker] of Object.entries(requiredScripts)) {
+            const isModule = asset.endsWith('.mjs') || asset === 'calculator.js';
+            const liveMarker = asset === 'sw.js' ? 'respondWith' : marker;
+            checks.push(['live ' + asset, async () => {
+              const body = await fetchChecked(base + asset, fetch, true);
+              verifyScript(body, liveMarker, isModule);
+              if (!draftRun) verifyAssetChecksum(asset, body);
+            }]);
+            if (draftRun) {
+              checks.push(['draft ' + asset, async () => {
+                const body = await fetchChecked(configurationBase + asset);
+                verifyScript(body, marker, isModule);
+                verifyAssetChecksum(asset, body);
+              }]);
+            }
+          }
+          function verifyLanguageSources(languages, glossary) {
+            const entries = languages?.languages;
+            if (languages?.source !== 'en' || !Array.isArray(entries)
+                || new Set(entries.map(entry => entry?.code)).size !== entries.length
+                || !['en', 'is'].every(code => entries.some(entry => entry?.code === code && entry.status === 'published'))) {
+              throw new Error('Public language registry must include reviewed English and Icelandic entries');
+            }
+            const terms = glossary?.terms;
+            if (glossary?.source_language !== 'en' || !Array.isArray(terms) || terms.length < 7
+                || new Set(terms.map(term => term?.key)).size !== terms.length
+                || !terms.every(term => ['en', 'is'].every(language => typeof term?.[language] === 'string' && term[language].trim()))) {
+              throw new Error('Public glossary contains missing or duplicate English and Icelandic terms');
+            }
+          }
+          assert.throws(() => verifyLanguageSources({source:'en',languages:[]}, {}), /Public language registry/);
+          const verifyLanguagesAt = async (origin) => {
+            const documents = await Promise.all(['i18n/languages.json', 'i18n/glossary.json']
+              .map(async file => JSON.parse(await fetchChecked(origin + file))));
+            verifyLanguageSources(...documents);
+          };
+          checks.push(['live language registry and glossary', () => verifyLanguagesAt(base)]);
+          if (draftRun) checks.push(['draft language registry and glossary', () => verifyLanguagesAt(configurationBase)]);
+          async function runChecks(checks, limit = 4) {
+            const results = new Array(checks.length), grouped = new Map();
+            for (const [index, check] of checks.entries()) {
+              const key = check[2] ?? index;
+              if (!grouped.has(key)) grouped.set(key, []);
+              grouped.get(key).push({index, check});
+            }
+            const batches = [...grouped.values()];
+            let index = 0;
+            await Promise.all(Array.from({length: Math.min(limit, batches.length)}, async () => {
+              while (index < batches.length) {
+                let hostRetryAt = 0;
+                for (const {index: next, check} of batches[index++]) {
+                  try {
+                    const delay = hostRetryAt - Date.now();
+                    if (delay > 0) throw Object.assign(new Error('The official host requested a pause before this page was checked'), {deferredMs: delay});
+                    await check[1]();
+                    results[next] = {status: 'fulfilled'};
+                  } catch (reason) {
+                    if (reason?.deferredMs > 0) hostRetryAt = Date.now() + reason.deferredMs;
+                    results[next] = {status: 'rejected', reason};
+                  }
+                }
+              }
+            }));
+            return results;
+          }
+          let pendingChecks = 0, peakChecks = 0;
+          const testChecks = Array.from({length: 8}, (_, index) => [String(index), async () => {
+            peakChecks = Math.max(peakChecks, ++pendingChecks);
+            await Promise.resolve();
+            pendingChecks--;
+            if (index === 1) throw new Error('Expected fixture failure');
+          }]);
+          const settled = await runChecks(testChecks);
+          assert.equal(peakChecks, 4);
+          assert.equal(settled[1].status, 'rejected');
+          assert.equal(settled.at(-1).status, 'fulfilled');
+          const paused = await runChecks([
+            ['first source', () => { throw Object.assign(new Error('HTTP 429'), {deferredMs: 120000}); }, 'official.test'],
+            ['second source', () => assert.fail('A deferred host must not be contacted again'), 'official.test']
+          ]);
+          assert.ok(paused[1].reason.deferredMs > 0);
+          const results = await runChecks(checks);
+          function describeResult(result) {
+            if (result.status === 'fulfilled') return 'PASS';
+            const error = result.reason;
+            if (error?.deferredMs > 0) return 'DEFERRED · retry after ' + Math.ceil(error.deferredMs / 1000) + ' seconds · ' + error.message;
+            const code = error?.cause?.code;
+            const diagnostic = typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code) ? ' (' + code + ')' : '';
+            return 'FAIL · ' + (error?.message || String(error)) + diagnostic;
+          }
+          assert.equal(describeResult({ status: 'rejected', reason: { deferredMs: 120000, message: 'HTTP 429' } }),
+            'DEFERRED · retry after 120 seconds · HTTP 429');
+          results.forEach((result, i) => console.log(checks[i][0], describeResult(result)));
           if (results.some(result => result.status === 'rejected')) process.exitCode = 1;
           JS
+      - name: Summarize monitor evidence
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## Launavakt monitor'
+            echo
+            if [[ -s "$RUNNER_TEMP/launavakt-monitor.log" ]]; then
+              sed 's/^/    /' "$RUNNER_TEMP/launavakt-monitor.log"
+            else
+              echo 'No monitor output was captured. Check the verification step.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
