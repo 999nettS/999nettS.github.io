@@ -3,6 +3,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   const byId=id=>document.getElementById(id);
   let currentStatus=null,liveAudit=null,lastCompletedAudit=null,lastAdvisor=null,activeWorker=null,automationTimer=null,automationNextAt=0,automaticFailureRetries=0,checklistText='';
   let cancelAdvisor=()=>{};
+  let cancelStatusWorker=()=>{};
   let cancelLiveAudit=()=>{};
   let interruptedAuditRetries=0;
   let statusRequest=null;
@@ -196,17 +197,26 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       text('browser-worker-status','Embedded browser worker could not complete.');
       return;
     }
-    const finish=message=>{
+    const cancel=()=>{
       clearTimeout(deadline);
-      if(!activeWorker)text('browser-worker-status',message);
       worker.terminate();
+      if(cancelStatusWorker===cancel)cancelStatusWorker=()=>{};
     };
-    const deadline=setTimeout(()=>finish('Embedded browser worker could not complete.'),10000);
+    const finish=message=>{
+      if(cancelStatusWorker!==cancel)return;
+      cancel();
+      if(!activeWorker&&!liveAudit)text('browser-worker-status',message);
+    };
+    const fail=()=>finish('Embedded browser worker could not complete.');
+    const deadline=setTimeout(fail,10000);
+    cancelStatusWorker=cancel;
     worker.addEventListener('message',event=>finish(event.data?.summary||'Embedded worker returned an invalid response.'),{once:true});
-    worker.addEventListener('error',()=>finish('Embedded browser worker could not complete.'),{once:true});
+    worker.addEventListener('error',fail,{once:true});
+    worker.addEventListener('messageerror',fail,{once:true});
     worker.postMessage({type:'audit-status',status});
   }
   function resetInteraction(){
+    cancelStatusWorker();
     cancelLiveAudit();
     cancelAdvisor();
     liveAudit=null;lastCompletedAudit=storedAuditSnapshot();lastAdvisor=null;checklistText='';
@@ -233,6 +243,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     if(retryOnly&&sourcePair.some(asset=>assets.includes(asset))){
       assets=[...new Set([...assets,...sourcePair])];
     }
+    cancelStatusWorker();
     cancelLiveAudit();
     if(!automated)interruptedAuditRetries=0;
     const previousAudit=retryOnly?liveAudit:null;if(!retryOnly){liveAudit=null;automaticFailureRetries=0}button.disabled=true;if(agent)agent.disabled=true;const retryButton=byId('retry-failed-audit');if(retryButton)retryButton.disabled=true;
