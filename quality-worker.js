@@ -208,7 +208,7 @@ async function runLiveAudit(assets){
               break;
             }
           }
-        }else if(status>0&&status<500)break;
+        }else if(status>0&&status<500&&status!==408)break;
       }catch{
         status=0;
         details=controller.signal.aborted?'Resource check timed out':'Resource check could not complete';
