@@ -26,7 +26,14 @@ function runAdvisor(status,audit,focus='release'){
     &&audit.results.every(item=>!item.ok||(item.status>=200&&item.status<300&&!item.failure_kind));
   if((status!==null&&!validAuditStatus(status))||!consistentResults||!allowedFocus.has(focus)){self.postMessage({type:'advisor-complete',ok:false,focus:allowedFocus.has(focus)?focus:'invalid',recommendations:[],summary:'Advisor rejected invalid or incomplete worker evidence.'});return;}
   const recommendations=[],issueIds=new Set(),categoryFor=title=>/privacy|security|mask/i.test(title)?'privacy-security':/mobile|offline|interaction/i.test(title)?'experience':/source|rate|fact|watch|baseline/i.test(title)?'official-accuracy':/document|payslip|pension/i.test(title)?'customer-workflow':'release-quality',evidenceFor=title=>{const direct=audit.results.filter(item=>title.includes(item.asset)).map(item=>item.asset);if(direct.length)return direct;if(/privacy|security|mask/i.test(title))return ['privacy.html','terms.html','document-security-core.mjs'];if(/mobile|offline|interaction/i.test(title))return ['style.css','manifest.webmanifest','sw.js'];if(/source|rate|fact|watch|baseline/i.test(title))return ['data/rates.json','data/watch.json','data/source-baselines.json'];if(/document|payslip|pension/i.test(title))return ['payslip-check.html','pension-check.html','document-check.mjs'];return ['data/quality-status.json']},riskFor=priority=>priority==='P0'?'Release could expose a broken or unsafe customer path.':priority==='P1'?'The release decision could rely on incomplete or stale evidence.':'A customer-facing regression could remain undiscovered until manual use.',add=(priority,title,reason,action,doneWhen='A fresh worker or regression run records this check as passing.')=>{const base=(priority+'-'+title).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,72)||'advisor-action';let id=base,index=2;while(issueIds.has(id))id=`${base}-${index++}`;issueIds.add(id);recommendations.push({id,priority,category:categoryFor(title),title,reason,evidence:evidenceFor(title),risk_if_ignored:riskFor(priority),action,done_when:doneWhen})};
-  for(const item of audit.results.filter(value=>!value.ok)){
+  const highImpactAssets=new Set([
+    'document-security-core.mjs','privacy.html','document-check.mjs','data/rates.json',
+    'calculator-core.mjs','payslip-evidence.mjs','pension-evidence.mjs'
+  ]);
+  const blockerOrder=item=>item.retry_after_ms>0?2:highImpactAssets.has(item.asset)?0:1;
+  const failedResources=audit.results.filter(item=>!item.ok)
+    .sort((first,second)=>blockerOrder(first)-blockerOrder(second));
+  for(const item of failedResources){
     const action=item.failure_kind==='baseline-mismatch'
       ?'Compare the registry URL with the approved baseline for each named source. Verify the official source before updating either record, then rerun both checks.'
       :item.failure_kind==='tax-brackets'
