@@ -161,7 +161,7 @@ async function runLiveAudit(assets){
     const asset=assets[index],resourceStartedAt=Date.now();let ok=false,status=0,details='Resource unavailable',attempts=0,fingerprint='',source_bytes=0,retry_after_ms=0,failure_kind='';
     while(attempts<2&&!ok){
       attempts+=1;
-      let retryDelay=0;
+      let retryDelay=200;
       const controller=new AbortController();
       const timeoutId=setTimeout(()=>controller.abort(),5000);
       try{
@@ -199,14 +199,15 @@ async function runLiveAudit(assets){
         if(status===429||status===503){
           const retryAfter=response.headers?.get('Retry-After');
           if(retryAfter){
-            retryDelay=/^\d+$/.test(retryAfter)
+            const requestedDelay=/^\d+$/.test(retryAfter.trim())
               ?Number(retryAfter)*1000
-              :Math.max(0,Date.parse(retryAfter)-Date.now());
-            if(retryDelay>1000){
-              retry_after_ms=Math.min(retryDelay,86400000);
+              :Date.parse(retryAfter)-Date.now();
+            if(requestedDelay>1000){
+              retry_after_ms=Math.min(requestedDelay,86400000);
               details+= ' · The host requested a later retry';
               break;
             }
+            if(Number.isFinite(requestedDelay))retryDelay=Math.max(retryDelay,requestedDelay);
           }
         }else if(status>0&&status<500&&status!==408)break;
       }catch{
