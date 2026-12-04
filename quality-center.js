@@ -322,9 +322,11 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       }
       if(message.type==='live-complete'){
         const results=message.results;
-        if(!Array.isArray(results)||results.length===0||results.length!==message.checked
+        if(!Array.isArray(results)||results.length!==assets.length||results.length!==message.checked
             ||!Number.isFinite(Date.parse(message.completed_at))
-            ||results.some(item=>!item||typeof item.ok!=='boolean'||!assets.includes(item.asset))
+            ||results.some(item=>!item||typeof item.ok!=='boolean'||!assets.includes(item.asset)
+              ||!Number.isInteger(item.status)||item.status<0||item.status>599
+              ||(item.ok&&(item.status<200||item.status>=300||item.failure_kind)))
             ||new Set(results.map(item=>item.asset)).size!==results.length
             ||results.filter(item=>!item.ok).length!==message.failed
             ||message.ok!==(message.failed===0)){
@@ -357,7 +359,8 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
             ?`Endurskoðun staðfesti ${recoveredNow.length} tilfelli sem brugðust áður.`
             :`Follow-up check recovered ${recoveredNow.length} previously failed resources.`,'pass');
         }
-        text('browser-worker-status',liveAudit.summary||'Embedded worker returned an invalid response.');text('worker-run-meta',`${new Date(liveAudit.completed_at).toLocaleTimeString()} · ${liveAudit.duration_ms} ms · ${liveAudit.failed} failed · ${liveAudit.recovered_on_retry||0} recovered`);if(retryButton)retryButton.disabled=liveAudit.failed<1;
+        renderCompletedAudit(liveAudit);
+        if(retryButton)retryButton.disabled=liveAudit.failed<1;
         const now=Date.now();
         const freshHostDelays=message.results.map(item=>item.retry_after_ms)
           .filter(delay=>Number.isFinite(delay)&&delay>0&&delay<=86400000);
@@ -389,15 +392,31 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     worker.postMessage({type:'live-audit',assets});
   }
   function retryFailedAudit(){const failed=(liveAudit?.results||[]).filter(item=>!item.ok).map(item=>item.asset);if(failed.length)runLiveAudit(failed,true)}
-  async function loadStatus(){
+  function renderCompletedAudit(audit){
+    const is=isIcelandic();
+    const summary=is
+      ?audit.failed
+        ?`Vefskoðun fann ${audit.failed} af ${audit.checked} skrám sem þarfnast yfirferðar.`
+        :`Vefskoðun staðist fyrir ${audit.checked} nauðsynlegar skrár.`
+      :audit.summary||'Embedded worker returned an invalid response.';
+    text('browser-worker-status',summary);
+    const time=new Date(audit.completed_at).toLocaleTimeString(is?'is-IS':undefined);
+    const recovered=audit.recovered_on_retry||0;
+    text('worker-run-meta',is
+      ?`${time} · ${audit.duration_ms} ms · ${audit.failed} mistókust · ${recovered} náðust í endurprófun`
+      :`${time} · ${audit.duration_ms} ms · ${audit.failed} failed · ${recovered} recovered`);
+  }
+  async function loadStatus({preserveInteraction=false}={}){
     const refresh=byId('refresh-quality');if(refresh)refresh.disabled=true;
     statusRequest?.abort();
     clearTimeout(startupTimer);
     const request=new AbortController();
     statusRequest=request;
     const deadline=setTimeout(()=>request.abort(),8000);
-    resetInteraction();
-    currentStatus=null;
+    if(!preserveInteraction){
+      resetInteraction();
+      currentStatus=null;
+    }
     try{
       const response=await fetch('data/quality-status.json',{cache:'no-store',signal:request.signal});
       if(!response.ok)throw new Error('status unavailable');
@@ -416,7 +435,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       text('worker-status',status.worker==='embedded-browser'?'Website worker ready':'Setup required');
       text('release-status',status.publication==='review-required'?'Review required':'Publication policy unavailable');
       text('quality-time',Number.isNaN(checked.getTime())?'Status timestamp unavailable.':isIcelandic()?`Síðasta lokna úttekt: ${checked.toLocaleString('is-IS')}`:`Last completed audit: ${checked.toLocaleString()}`);
-      runEmbeddedWorker(status);
+      if(!preserveInteraction||(!activeWorker&&!liveAudit))runEmbeddedWorker(status);
     }catch{
       if(statusRequest!==request)return;
       text('quality-score','—');
@@ -424,13 +443,17 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       text('quality-heading','Quality status unavailable');
       text('quality-summary',isIcelandic()?'Ekki tókst að staðfesta innbyggða stöðuyfirlitið. Forritið er áfram nothæft; staðfestu starfsmanninn áður en birt er.':'The bundled status record could not be validated. The app remains usable; verify the worker before publishing.');
       text('worker-status','Needs verification');
-      text('browser-worker-status','Embedded worker did not receive a valid record.');
+      if(!preserveInteraction||(!activeWorker&&!liveAudit)){
+        text('browser-worker-status','Embedded worker did not receive a valid record.');
+      }
     }finally{
       clearTimeout(deadline);
       if(statusRequest===request){
         statusRequest=null;
         if(refresh)refresh.disabled=false;
-        startupTimer=setTimeout(()=>{if(!activeWorker)runAutomatedAudit('startup')},350);
+        if(!preserveInteraction||(!activeWorker&&!liveAudit)){
+          startupTimer=setTimeout(()=>{if(!activeWorker)runAutomatedAudit('startup')},350);
+        }
       }
     }
   }
@@ -557,6 +580,14 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
     cancelLiveAudit();
     cancelAdvisor();
   });
-  document.addEventListener('change',event=>{if(event.target.matches?.('.language-control'))setTimeout(()=>{loadSourceCoverage();loadStatus()},0)});
+  document.addEventListener('change',event=>{
+    if(!event.target.matches?.('.language-control'))return;
+    setTimeout(()=>{
+      renderAutomationStatus();
+      if(liveAudit&&!activeWorker&&!interruptedAuditRetries)renderCompletedAudit(liveAudit);
+      loadSourceCoverage();
+      loadStatus({preserveInteraction:true});
+    },0);
+  });
   setTimeout(()=>{loadSourceCoverage();loadStatus()},150);
 })();

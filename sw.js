@@ -1,4 +1,4 @@
-const CACHE='nex-launavakt-free-beta-174';
+const CACHE='nex-launavakt-free-beta-177';
 const CACHE_PREFIX='nex-launavakt-free-beta-';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
@@ -59,11 +59,16 @@ self.addEventListener('fetch',event=>{
   if(event.request.headers.get('X-NEX-Live-Audit')==='1')return;
   const asset=expectsAsset(url.pathname);
   event.respondWith((async()=>{
+    let originFailure;
     try{
       const controller=new AbortController();
       const timeout=setTimeout(()=>controller.abort(),NETWORK_TIMEOUT_MS);
       let response;
       try{response=await fetch(event.request,{signal:controller.signal})}finally{clearTimeout(timeout)}
+      if(response.status>=500&&response.status<=599){
+        originFailure=response;
+        throw Error('Host could not serve the resource');
+      }
       if(response.ok&&asset&&isHtml(response)){
         await response.body?.cancel().catch(()=>{});
         throw Error('Host returned HTML for a required asset');
@@ -76,12 +81,15 @@ self.addEventListener('fetch',event=>{
       return response;
     }catch(error){
       const cache=await caches.open(CACHE).catch(()=>null);
-      const cached=await cache?.match(event.request).catch(()=>null);
-      if(cached&&(!asset||!isHtml(cached)))return cached;
-      if(asset&&isVersionedShellAsset(url)){
-        const shellAsset=await cache?.match(url.pathname).catch(()=>null);
-        if(shellAsset&&!isHtml(shellAsset))return shellAsset;
+      let cached=await cache?.match(event.request).catch(()=>null);
+      if(asset&&(!cached||isHtml(cached))&&isVersionedShellAsset(url)){
+        cached=await cache?.match(url.pathname).catch(()=>null);
       }
+      if(cached&&(!asset||!isHtml(cached))){
+        await originFailure?.body?.cancel().catch(()=>{});
+        return cached;
+      }
+      if(originFailure)return originFailure;
       if(!asset&&event.request.mode==='navigate'){
         const home=await cache?.match('/app.html').catch(()=>null);
         if(home)return home;
