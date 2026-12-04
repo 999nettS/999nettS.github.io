@@ -281,12 +281,12 @@ jobs:
           assert.throws(() => verifyScript('function advisor( {', 'advisor', false), /SyntaxError/);
           verifyScript('export const calculator = 1;', 'calculator', true);
           const requiredScripts = {"quality-center.js":"advisor-review","quality-worker.js":"advisor-complete","calculator.js":"calculateTakeHome","calculator-core.mjs":"calculateBracketTax","sw.js":"X-NEX-Live-Audit"};
-          if (draftPush) {
-            for (const [asset, marker] of Object.entries(requiredScripts)) {
-              checks.push(['draft ' + asset, async () => {
-                const body = await fetchChecked(configurationBase + asset);
-                verifyScript(body, marker, asset.endsWith('.mjs') || asset === 'calculator.js');
-              }]);
+          for (const [asset, marker] of Object.entries(requiredScripts)) {
+            const isModule = asset.endsWith('.mjs') || asset === 'calculator.js';
+            const liveMarker = asset === 'sw.js' ? 'respondWith' : marker;
+            checks.push(['live ' + asset, async () => verifyScript(await fetchChecked(base + asset), liveMarker, isModule)]);
+            if (draftPush) {
+              checks.push(['draft ' + asset, async () => verifyScript(await fetchChecked(configurationBase + asset), marker, isModule)]);
             }
           }
           const results = await Promise.allSettled(checks.map(([, check]) => check()));
