@@ -437,6 +437,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       const status=await response.json();
       if(statusRequest!==request)return;
       if(!validStatus(status))throw new Error('invalid status');
+      const firstBundledStatus=!currentStatus;
       currentStatus=status;
       text('quality-score',String(Math.max(0,Math.min(100,status.score))));
       const checked=new Date(status.checked_at);
@@ -449,7 +450,8 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       text('worker-status',status.worker==='embedded-browser'?'Website worker ready':'Setup required');
       text('release-status',status.publication==='review-required'?'Review required':'Publication policy unavailable');
       text('quality-time',Number.isNaN(checked.getTime())?'Status timestamp unavailable.':isIcelandic()?`Síðasta lokna úttekt: ${checked.toLocaleString('is-IS')}`:`Last completed audit: ${checked.toLocaleString()}`);
-      if(!preserveInteraction||(!activeWorker&&!liveAudit))runEmbeddedWorker(status);
+      if(!activeWorker&&!liveAudit)runEmbeddedWorker(status);
+      if(firstBundledStatus&&liveAudit&&!activeWorker)askAgent(true);
     }catch{
       if(statusRequest!==request)return;
       text('quality-score','—');
@@ -457,7 +459,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       text('quality-heading','Quality status unavailable');
       text('quality-summary',isIcelandic()?'Ekki tókst að staðfesta innbyggða stöðuyfirlitið. Forritið er áfram nothæft; staðfestu starfsmanninn áður en birt er.':'The bundled status record could not be validated. The app remains usable; verify the worker before publishing.');
       text('worker-status','Needs verification');
-      if(!preserveInteraction||(!activeWorker&&!liveAudit)){
+      if(!activeWorker&&!liveAudit){
         text('browser-worker-status','Embedded worker did not receive a valid record.');
       }
     }finally{

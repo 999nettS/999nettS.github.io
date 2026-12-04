@@ -1,4 +1,4 @@
-const CACHE='nex-launavakt-free-beta-181';
+const CACHE='nex-launavakt-free-beta-185';
 const CACHE_PREFIX='nex-launavakt-free-beta-';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
@@ -18,14 +18,19 @@ const APP_SHELL=[
 ];
 
 const expectsAsset=pathname=>/\.(?:m?js|css|json|webmanifest|png|ico|wasm|gz)$/i.test(pathname);
-const isHtml=response=>/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers.get('content-type')||'');
+function unusableAsset(pathname,response){
+  if(!expectsAsset(pathname))return false;
+  const type=response.headers.get('content-type')||'';
+  if(/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(type))return true;
+  return /\.mjs$/i.test(pathname)&&!/^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(type);
+}
 const isVersionedShellAsset=url=>/^\?v=[a-z0-9._-]+$/i.test(url.search)&&APP_SHELL.includes(url.pathname);
 
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const responses=await Promise.all(APP_SHELL.map(async pathname=>{
       const response=await fetch(pathname,{cache:'reload',signal:AbortSignal.timeout(NETWORK_TIMEOUT_MS)});
-      if(!response.ok||(expectsAsset(pathname)&&isHtml(response))){
+      if(!response.ok||unusableAsset(pathname,response)){
         await response.body?.cancel().catch(()=>{});
         throw Error(`Cannot cache required resource: ${pathname}`);
       }
@@ -69,9 +74,9 @@ self.addEventListener('fetch',event=>{
         originFailure=response;
         throw Error('Host could not serve the resource');
       }
-      if(response.ok&&asset&&isHtml(response)){
+      if(response.ok&&unusableAsset(url.pathname,response)){
         await response.body?.cancel().catch(()=>{});
-        throw Error('Host returned HTML for a required asset');
+        throw Error('Host returned an invalid content type for a required asset');
       }
       if(response.ok){
         await caches.open(CACHE)
@@ -82,10 +87,10 @@ self.addEventListener('fetch',event=>{
     }catch(error){
       const cache=await caches.open(CACHE).catch(()=>null);
       let cached=await cache?.match(event.request).catch(()=>null);
-      if(asset&&(!cached||isHtml(cached))&&isVersionedShellAsset(url)){
+      if(asset&&(!cached||unusableAsset(url.pathname,cached))&&isVersionedShellAsset(url)){
         cached=await cache?.match(url.pathname).catch(()=>null);
       }
-      if(cached&&(!asset||!isHtml(cached))){
+      if(cached&&!unusableAsset(url.pathname,cached)){
         await originFailure?.body?.cancel().catch(()=>{});
         return cached;
       }

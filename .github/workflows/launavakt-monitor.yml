@@ -15,6 +15,11 @@ on:
       - 'quality-worker.js'
       - 'calculator.js'
       - 'calculator-core.mjs'
+      - 'document-check.mjs'
+      - 'document-security-core.mjs'
+      - 'payslip-evidence.mjs'
+      - 'pension-evidence.mjs'
+      - 'official-routing.mjs'
       - 'sw.js'
   schedule:
     - cron: '17 */6 * * *'
@@ -89,7 +94,7 @@ jobs:
               reader.releaseLock();
             }
           }
-          async function fetchChecked(url, fetchImpl = fetch) {
+          async function fetchChecked(url, fetchImpl = fetch, requireJavaScript = false) {
             for (let attempt = 0; ; attempt++) {
               try {
                 const response = await requestPage(url, AbortSignal.timeout(15000), fetchImpl);
@@ -107,6 +112,10 @@ jobs:
                     retryDelay: retryable && requestedDelay > 0 ? requestedDelay : 0
                   });
                 }
+                if (requireJavaScript && !/^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+                  await response.body?.cancel();
+                  throw Object.assign(new Error('Expected a JavaScript Content-Type for the live module'), {permanent: true});
+                }
                 return await readBounded(response);
               } catch (error) {
                 if (attempt === 2 || error.permanent) throw error;
@@ -114,6 +123,9 @@ jobs:
               }
             }
           }
+          await assert.rejects(fetchChecked('https://official.test/module.mjs', async () =>
+            new Response('export const value = 1;', {headers: {'Content-Type': 'text/plain'}}), true),
+          /JavaScript Content-Type/);
           const contacted = [];
           await assert.rejects(requestPage('https://official.test/', undefined, async (url, options) => {
             assert.equal(options.redirect, 'manual');
@@ -234,11 +246,20 @@ jobs:
           assert.throws(() => sourceFingerprint('Expected heading still present', ['[0-9]+%']),
             /No monitored rates/);
           assert.match(sourceFingerprint('Rate 4%', ['[0-9]+%']), /^[a-f0-9]{64}$/);
-          // Keep the monthly credit and the ordered withholding bands tied to their
-          // official headings. A figure found elsewhere on the same page is insufficient.
+          // Compare calculator assumptions in their official context so an unrelated
+          // mention of the same figure cannot satisfy the check.
           function comparePublishedRates(id,text,rates){
-            if(!rates||!['tax_brackets','tax_credit'].includes(id))return '';
+            if(!rates||!['tax_brackets','tax_credit','pension'].includes(id))return '';
             const readAmount=value=>Number(value.replace(/[,.\s]/g,''));
+            const readPercent=value=>Number(value.replace(',','.'));
+            const matchesRate=(percent,rate)=>Math.abs(readPercent(percent)-rate*100)<1e-8;
+            if(id==='pension'){
+              const rule=text.match(/the general rule is that the wage earner pays ([\d]+(?:[.,]\d+)?)%[^.]{0,120}the matching contribution of the wage payer is ([\d]+(?:[.,]\d+)?)%/i);
+              if(!rule)return 'Could not read the general employee and employer pension rates in the official guidance.';
+              return matchesRate(rule[1],rates.mandatory_pension?.employee_rate)
+                &&matchesRate(rule[2],rates.mandatory_pension?.employer_rate)?''
+                :'The configured employee or employer mandatory pension rate differs from the official general rule.';
+            }
             if(id==='tax_credit'){
               const pattern=new RegExp(`\\bPersonal tax credit ${rates.year}:\\s*([\\d.,]+(?:\\s\\d{3})*)\\s*(?:ISK|kr\\.)`,'i');
               const match=text.match(pattern);
@@ -255,15 +276,15 @@ jobs:
             const band=new RegExp(`Income from ${number}\\s*[-–—]\\s*${number}\\s*ISK per\\.? month\\s*${percent}`,'gi');
             const finalBand=table.match(new RegExp(`Income exceeding ${number}\\s*ISK per\\.? month(?:\\s*\\([^)]*\\))?\\s*${percent}`,'i'));
             const rows=[...table.matchAll(band)].map(([,from,to,rate])=>({
-              from:readAmount(from),to:readAmount(to),percent:Number(rate.replace(',','.'))
+              from:readAmount(from),to:readAmount(to),percent:rate
             }));
             if(!rows.length||!finalBand)return 'Could not read the current-year withholding bands in the official source.';
-            rows.push({from:readAmount(finalBand[1])+1,to:null,percent:Number(finalBand[2].replace(',','.'))});
+            rows.push({from:readAmount(finalBand[1])+1,to:null,percent:finalBand[2]});
             const configured=rates.withholding_tax?.brackets;
             const agrees=Array.isArray(configured)&&configured.length===rows.length&&rows.every((row,index)=>{
               const band=configured[index];
               return band&&row.from===band.from+(index?1:0)&&row.to===band.to
-                &&Math.abs(row.percent-band.rate*100)<1e-8;
+                &&matchesRate(row.percent,band.rate);
             });
             return agrees?'':'The configured withholding thresholds or rates differ from the official monthly bands.';
           }
@@ -319,11 +340,17 @@ jobs:
           }
           assert.throws(() => verifyScript('function advisor( {', 'advisor', false), /SyntaxError/);
           verifyScript('export const calculator = 1;', 'calculator', true);
-          const requiredScripts = {"quality-center.js":"advisor-review","quality-worker.js":"advisor-complete","calculator.js":"calculateTakeHome","calculator-core.mjs":"calculateBracketTax","sw.js":"X-NEX-Live-Audit"};
+          const requiredScripts = {"quality-center.js":"advisor-review","quality-worker.js":"advisor-complete","calculator.js":"calculateTakeHome","calculator-core.mjs":"calculateBracketTax","sw.js":"X-NEX-Live-Audit",
+            "document-check.mjs": "analyzePensionEvidence",
+            "document-security-core.mjs": "validateDocumentFile",
+            "payslip-evidence.mjs": "assessPayslipCompleteness",
+            "pension-evidence.mjs": "analyzePensionEvidence",
+            "official-routing.mjs": "getOfficialRoute",
+          };
           for (const [asset, marker] of Object.entries(requiredScripts)) {
             const isModule = asset.endsWith('.mjs') || asset === 'calculator.js';
             const liveMarker = asset === 'sw.js' ? 'respondWith' : marker;
-            checks.push(['live ' + asset, async () => verifyScript(await fetchChecked(base + asset), liveMarker, isModule)]);
+            checks.push(['live ' + asset, async () => verifyScript(await fetchChecked(base + asset, fetch, isModule), liveMarker, isModule)]);
             if (draftRun) {
               checks.push(['draft ' + asset, async () => verifyScript(await fetchChecked(configurationBase + asset), marker, isModule)]);
             }

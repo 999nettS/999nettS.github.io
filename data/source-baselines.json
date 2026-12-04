@@ -34,5 +34,11 @@
     "url": "https://www.lifeyrismal.is/en/qa",
     "fingerprint": "4ed46c756206dc38a483c0ce5cac6683662b0dda73bd6e0992abb77a78a3d4b7",
     "checked_at": "2026-11-14T18:59:46.447Z"
+  },
+  "vr_membership_fee": {
+    "id": "vr_membership_fee",
+    "url": "https://www.vr.is/en/about-vr/membership-fee-and-membership/",
+    "fingerprint": "8e77e41fe51d8f9bae0a0073b451dfc2e1d38e4535826b6d3c3d8596e932e0d0",
+    "checked_at": "2026-12-04T05:22:06.423Z"
   }
 }
