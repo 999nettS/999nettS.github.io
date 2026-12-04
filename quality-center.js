@@ -390,11 +390,15 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       if(!validStatus(status))throw new Error('invalid status');
       currentStatus=status;
       text('quality-score',String(Math.max(0,Math.min(100,status.score))));
-      text('quality-heading',status.critical_count===0?'Quality gate passed':'Action required before release');
+      const checked=new Date(status.checked_at);
+      const ageHours=(Date.now()-checked.getTime())/3600000;
+      const ready=ageHours>=0&&ageHours<=192&&status.score>=90&&status.score<=100
+        &&status.pages_checked>=20&&status.pages_checked<=1000&&status.critical_count===0
+        &&status.findings_count>=0&&status.worker==='embedded-browser'&&status.publication==='review-required';
+      text('quality-heading',ready?'Quality gate passed':'Action required before release');
       text('quality-summary',isIcelandic()?`${status.pages_checked} síður skoðaðar · ${status.findings_count} atriði · ${status.critical_count} alvarleg`:`${status.pages_checked} pages checked · ${status.findings_count} findings · ${status.critical_count} critical`);
       text('worker-status',status.worker==='embedded-browser'?'Website worker ready':'Setup required');
       text('release-status',status.publication==='review-required'?'Review required':'Publication policy unavailable');
-      const checked=new Date(status.checked_at);
       text('quality-time',Number.isNaN(checked.getTime())?'Status timestamp unavailable.':isIcelandic()?`Síðasta lokna úttekt: ${checked.toLocaleString('is-IS')}`:`Last completed audit: ${checked.toLocaleString()}`);
       runEmbeddedWorker(status);
     }catch{
