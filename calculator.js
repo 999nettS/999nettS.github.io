@@ -5,10 +5,11 @@ const result=document.querySelector('[data-net-result]');
 const resetButton=document.querySelector('[data-net-reset]');
 const money=new Intl.NumberFormat('en-IS',{style:'currency',currency:'ISK',maximumFractionDigits:0});
 const percent=value=>`${(value*100).toFixed(value*100%1?1:0)}%`;
-let calculationRun=0;
+let activeRatesRequest=null;
 
 function clearStaleResult(){
-  calculationRun++;
+  activeRatesRequest?.abort();
+  activeRatesRequest=null;
   result.hidden=true;
   result.replaceChildren();
 }
@@ -29,20 +30,32 @@ function showError(message){
 
 form?.addEventListener('submit',async event=>{
   event.preventDefault();
-  const currentRun=++calculationRun;
+  activeRatesRequest?.abort();
   const controller=new AbortController();
+  activeRatesRequest=controller;
+  let timedOut=false;
+  const timeout=setTimeout(()=>{
+    timedOut=true;
+    controller.abort();
+  },10000);
   result.hidden=false;
   result.innerHTML='<p role="status">Calculating…</p>';
   try{
     const {rates,sources}=await loadRates(controller.signal);
-    if(currentRun!==calculationRun)return;
+    if(activeRatesRequest!==controller)return;
     const calculation=calculateTakeHome(Object.fromEntries(new FormData(form)),rates);
     const {gross,creditUse,supplementary,employeePension,supplementaryPension,taxable,taxCalculation,withholding,unionDues,net,employerMandatory,typicalMatch}=calculation;
     result.innerHTML=`<p class="eyebrow">ESTIMATED MONTHLY RESULT · ${rates.year}</p><h2>${money.format(net)} take-home pay</h2><div class="calculator-breakdown"><div><span>Gross salary</span><strong>${money.format(gross)}</strong></div><div><span>Mandatory pension</span><strong>− ${money.format(employeePension)}</strong></div><div><span>Supplementary pension</span><strong>− ${money.format(supplementaryPension)}</strong></div><div><span>Withholding tax</span><strong>− ${money.format(withholding)}</strong></div><div><span>Union dues</span><strong>− ${money.format(unionDues)}</strong></div></div><details><summary>Show calculation and assumptions</summary><ul><li>Taxable pay: ${money.format(taxable)} after entered pension deductions.</li><li>${taxCalculation.lines.map(line=>`${money.format(line.amount)} at ${percent(line.rate)} = ${money.format(line.tax)}`).join('</li><li>')}</li><li>Personal tax credit: ${percent(creditUse)} of ${money.format(rates.personal_tax_credit.monthly)}.</li><li>Estimated employer mandatory pension: ${money.format(employerMandatory)}.</li><li>${supplementary>0?`Possible employer supplementary match: ${money.format(typicalMatch)}. Confirm it in your agreement.`:'No supplementary pension entered.'}</li><li>Union dues use only the percentage you entered. NEX does not assume one union rate applies to everyone.</li><li>Municipality is not an input because published monthly withholding brackets use average municipal income tax. Final annual assessment can differ.</li></ul></details><div class="source-box"><strong>Official sources and verification</strong><a href="${sources.tax}" target="_blank" rel="noopener">Tax rates · Skatturinn</a><a href="${sources.credit}" target="_blank" rel="noopener">Personal tax credit · Skatturinn</a><a href="${sources.pension}" target="_blank" rel="noopener">Pension contributions · Lífeyrismál</a><small>Rates last checked ${rates.last_verified}. Estimate only—not professional tax advice.</small></div><div class="result-actions"><button class="button secondary" type="button" data-print-estimate>Print estimate</button><a class="button" href="payslip-check.html">Compare with a payslip</a></div>`;
     result.querySelector('[data-print-estimate]')?.addEventListener('click',()=>window.print());
     result.focus();
   }catch(error){
-    if(currentRun===calculationRun&&error.name!=='AbortError')showError(error.message);
+    if(activeRatesRequest===controller){
+      if(timedOut)showError('The rates request took too long. Please try again.');
+      else if(error.name!=='AbortError')showError(error.message);
+    }
+  }finally{
+    clearTimeout(timeout);
+    if(activeRatesRequest===controller)activeRatesRequest=null;
   }
 });
 
