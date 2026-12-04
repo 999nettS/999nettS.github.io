@@ -53,6 +53,8 @@ function runAdvisor(status,audit,focus='release'){
       ?'Check the hosting fallback rules and restore the expected asset at this path, then rerun the website worker.'
       :item.failure_kind==='module-content-type'
       ?'Serve the JavaScript module with a JavaScript Content-Type on the host, then rerun the website worker.'
+      :item.failure_kind==='official-source-url'
+      ?'Replace the invalid URL with a direct HTTPS link on an approved official domain. Verify the registry and its baseline together.'
       :item.failure_kind==='redirect'
       ?'Correct the hosting redirect so this resource is served directly from the expected URL, then rerun the website worker.'
       :item.retry_after_ms>0
@@ -68,7 +70,7 @@ function runAdvisor(status,audit,focus='release'){
           :'Restore the required resource content or safety checks and rerun the website worker.';
     add('P0',`Repair ${item.asset}`,
       String(item.details||`Resource returned status ${item.status||'unavailable'}`).slice(0,180),action);
-    if(item.failure_kind==='baseline-mismatch'){
+    if(item.failure_kind==='baseline-mismatch'||item.failure_kind==='official-source-url'){
       recommendations.at(-1).evidence=['data/watch.json','data/source-baselines.json'];
     }
   }
@@ -415,10 +417,20 @@ function validateResource(asset,source){
     if(asset==='data/watch.json'){
       const ok=Array.isArray(data)&&data.length>=7&&new Set(data.map(item=>item?.id)).size===data.length
         &&data.every(item=>typeof item?.id==='string'&&/^[a-z0-9_-]+$/i.test(item.id)
-          &&typeof item.label==='string'&&item.label.trim()&&cleanHttpsLink(item.url)&&validSourceRules(item));
-      return {ok,details:ok?`${data.length} configured monitoring entries checked`:'Official source registry is incomplete or has invalid matching rules'};
+          &&typeof item.label==='string'&&item.label.trim()&&validSourceRules(item));
+      if(!ok)return {ok:false,details:'Official source registry is incomplete or has invalid matching rules'};
+      if(data.some(item=>!cleanHttpsLink(item.url)))return {ok:false,failure_kind:'official-source-url',
+        details:'The official source registry contains a URL outside approved HTTPS domains'};
+      return {ok:true,details:`${data.length} configured monitoring entries checked`};
     }
-    if(asset==='data/source-baselines.json'){const values=data&&typeof data==='object'&&!Array.isArray(data)?Object.entries(data):[];const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||'')&&cleanHttpsLink(item.url));return {ok,details:ok?`${values.length} stored baseline records checked`:'Monitoring baselines are incomplete'}}
+    if(asset==='data/source-baselines.json'){
+      const values=data&&typeof data==='object'&&!Array.isArray(data)?Object.entries(data):[];
+      const ok=values.length>=6&&values.every(([id,item])=>item?.id===id&&/^[a-f0-9]{64}$/.test(item.fingerprint||''));
+      if(!ok)return {ok:false,details:'Monitoring baselines are incomplete'};
+      if(values.some(([,item])=>!cleanHttpsLink(item.url)))return {ok:false,failure_kind:'official-source-url',
+        details:'A monitoring baseline contains a URL outside approved HTTPS domains'};
+      return {ok:true,details:`${values.length} stored baseline records checked`};
+    }
     if(asset==='data/quality-status.json'){
       const ok=validAuditStatus(data)&&data.worker==='embedded-browser'&&data.publication==='review-required';
       return {ok,details:ok?'Audit metadata and human review gate verified':'Audit metadata or review gate is invalid'};

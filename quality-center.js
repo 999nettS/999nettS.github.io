@@ -207,9 +207,12 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
       });
       summary.textContent=isIcelandic()?`${watch.length} opinberar heimildir · ${approved} með samþykktu breytingaviðmiði · birting alltaf handvirk`:`${watch.length} official sources · ${approved} with approved change baselines · publication always manual`;
       if(needsBaseline)summary.textContent+=isIcelandic()?` · ${needsBaseline} án nauðsynlegs viðmiðs`:` · ${needsBaseline} missing required baselines`;
-    }catch{
+    }catch(error){
       if(sourceCoverageRequest!==request)return;
-      summary.textContent=isIcelandic()?'Ekki tókst að staðfesta heimildaskrána.':'The official-source registry could not be verified.';
+      const invalidLink=error.message==='invalid source link';
+      summary.textContent=isIcelandic()
+        ?invalidLink?'Heimildaskráin inniheldur slóð utan samþykktra opinberra vefsvæða.':'Ekki tókst að staðfesta heimildaskrána.'
+        :invalidLink?'The official-source registry contains a link outside the approved domains.':'The official-source registry could not be verified.';
       const entry=document.createElement('li');entry.textContent=isIcelandic()?'Skoðaðu uppsetningu áður en GitHub samstilling er virkjuð.':'Review the configuration before enabling GitHub synchronization.';list.append(entry);
     }finally{
       clearTimeout(deadline);

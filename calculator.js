@@ -6,10 +6,12 @@ const resetButton=document.querySelector('[data-net-reset]');
 const money=new Intl.NumberFormat('en-IS',{style:'currency',currency:'ISK',maximumFractionDigits:0});
 const percent=value=>`${(value*100).toFixed(value*100%1?1:0)}%`;
 let activeRatesRequest=null;
+let displayedError=null;
 
 function clearStaleResult(){
   activeRatesRequest?.abort();
   activeRatesRequest=null;
+  displayedError=null;
   result.hidden=true;
   result.replaceChildren();
 }
@@ -21,7 +23,8 @@ async function loadRates(signal){
   return {rates,sources:validatePublishedRates(rates)};
 }
 
-function showError(message){
+function showError(message,focus=true){
+  displayedError=message;
   const is=document.documentElement.lang==='is';
   const heading=is?'Reiknivél ekki tiltæk':'Calculator unavailable';
   const explanation=is?'Ekkert mat var reiknað.':'No estimate was produced.';
@@ -38,7 +41,7 @@ function showError(message){
   result.querySelector('[data-calculator-error]').textContent=is
     ?icelandicMessages[message]||'Ekki tókst að reikna áætlunina. Athugaðu innsláttinn og reyndu aftur.'
     :message;
-  result.focus();
+  if(focus)result.focus();
 }
 
 form?.addEventListener('submit',async event=>{
@@ -46,6 +49,7 @@ form?.addEventListener('submit',async event=>{
   activeRatesRequest?.abort();
   const controller=new AbortController();
   activeRatesRequest=controller;
+  displayedError=null;
   let timedOut=false;
   const timeout=setTimeout(()=>{
     timedOut=true;
@@ -73,6 +77,9 @@ form?.addEventListener('submit',async event=>{
 });
 
 form?.addEventListener('input',clearStaleResult);
+document.addEventListener('change',event=>{
+  if(displayedError&&event.target.matches?.('.language-control'))showError(displayedError,false);
+});
 
 resetButton?.addEventListener('click',()=>{
   clearStaleResult();
