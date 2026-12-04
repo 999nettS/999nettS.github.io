@@ -1,4 +1,4 @@
-const CACHE='nex-launavakt-free-beta-177';
+const CACHE='nex-launavakt-free-beta-178';
 const CACHE_PREFIX='nex-launavakt-free-beta-';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
