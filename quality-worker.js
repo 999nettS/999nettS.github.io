@@ -116,7 +116,34 @@ function runAdvisor(status,audit,focus='release'){
   ]));
   const blocking=counts.P0;
   const ordered=recommendations.sort((a,b)=>a.priority.localeCompare(b.priority)).slice(0,9);
-  const completeGroups=Object.values(coverage).filter(group=>group.complete).length,totalEvidence=Object.values(coverage).reduce((sum,group)=>sum+group.total,0),verifiedEvidence=Object.values(coverage).reduce((sum,group)=>sum+group.verified,0),coverageRatio=totalEvidence?verifiedEvidence/totalEvidence:0,statusFresh=Number.isFinite(ageHours)&&ageHours>=0&&ageHours<=192,liveFresh=!liveEvidenceStale,confidence=Math.max(0,Math.min(100,Math.round(coverageRatio*70+(statusFresh?15:0)+(audit.failed===0&&liveFresh?15:0)-(blocking?50:0)))),readiness=blocking?'blocked':counts.P1===0&&completeGroups===Object.keys(coverage).length&&statusFresh&&liveFresh?'review-ready':'evidence-incomplete',decision=blocking?'release-blocked':readiness==='review-ready'?'human-review-required':'evidence-incomplete',decision_reasons=[blocking?`${blocking} release blocker${blocking===1?'':'s'} remain.`:'No P0 release blocker was found.', ...(counts.P1 ? [`${counts.P1} important evidence action${counts.P1===1?' remains':'s remain'}.`] : []),`${completeGroups}/${Object.keys(coverage).length} evidence areas are complete.`,statusFresh?'Bundled audit is within the freshness window.':'Bundled audit is stale or invalid.',liveFresh?'Live browser evidence is current.':'Live browser evidence must be rerun.'],evidence_summary={verified_assets:verifiedEvidence,required_assets:totalEvidence,failed_assets:audit.failed,bundled_audit_age_hours:Number.isFinite(ageHours)?Math.round(ageHours*10)/10:null,live_audit_age_minutes:Number.isFinite(liveAgeMinutes)?Math.round(liveAgeMinutes):null};
+  const groups=Object.values(coverage);
+  const completeGroups=groups.filter(group=>group.complete).length;
+  const totalEvidence=groups.reduce((sum,group)=>sum+group.total,0);
+  const verifiedEvidence=groups.reduce((sum,group)=>sum+group.verified,0);
+  const coverageRatio=totalEvidence?verifiedEvidence/totalEvidence:0;
+  const statusFresh=Number.isFinite(ageHours)&&ageHours>=0&&ageHours<=192;
+  const liveFresh=!liveEvidenceStale;
+  const deferredAssets=audit.results.filter(item=>!item.ok&&item.failure_kind==='host-rate-limit'&&!item.attempts).length;
+  const attemptedFailures=audit.failed-deferredAssets;
+  const confidence=Math.max(0,Math.min(100,Math.round(coverageRatio*70
+    +(statusFresh?15:0)+(audit.failed===0&&liveFresh?15:0)-(blocking?50:0))));
+  const complete=!counts.P1&&completeGroups===groups.length&&statusFresh&&liveFresh;
+  const readiness=blocking?'blocked':complete?'review-ready':'evidence-incomplete';
+  const decision=blocking?'release-blocked':complete?'human-review-required':'evidence-incomplete';
+  const decision_reasons=[
+    blocking?`${blocking} release blocker${blocking===1?'':'s'} remain.`:'No P0 release blocker was found.',
+    ...(counts.P1?[`${counts.P1} important evidence action${counts.P1===1?' remains':'s remain'}.`]:[]),
+    ...(deferredAssets?[`${deferredAssets} required resource${deferredAssets===1?' was':'s were'} deferred before a request was sent.`]:[]),
+    `${completeGroups}/${groups.length} evidence areas are complete.`,
+    statusFresh?'Bundled audit is within the freshness window.':'Bundled audit is stale or invalid.',
+    liveFresh?'Live browser evidence is current.':'Live browser evidence must be rerun.'
+  ];
+  const evidence_summary={
+    verified_assets:verifiedEvidence,required_assets:totalEvidence,failed_assets:audit.failed,
+    attempted_failures:attemptedFailures,deferred_assets:deferredAssets,
+    bundled_audit_age_hours:Number.isFinite(ageHours)?Math.round(ageHours*10)/10:null,
+    live_audit_age_minutes:Number.isFinite(liveAgeMinutes)?Math.round(liveAgeMinutes):null
+  };
   const passedAssets=audit.results.filter(item=>item.ok).length,retriedAssets=audit.results.filter(item=>item.ok&&item.attempts>1).map(item=>item.asset),slowAssets=audit.results.filter(item=>item.ok&&Number.isInteger(item.duration_ms)&&item.duration_ms>=3000).map(item=>item.asset);
   const recoveredAcrossRuns=Array.isArray(audit.recovered_across_runs)
     ?[...new Set(audit.recovered_across_runs)].filter(asset=>verified.has(asset))
@@ -129,10 +156,17 @@ function runAdvisor(status,audit,focus='release'){
       'The browser checked the site’s source configuration. Use the scheduled monitor report for checks against external official sources.',
       focus==='mobile'?'Physical-device Safari behavior still requires a human device check.':'Customer document layouts and device-specific behavior still require representative scenario checks.'
     ],
-    observations:[...(recoveredAcrossRuns.length?[`Recovered in a follow-up audit: ${recoveredAcrossRuns.join(', ')}.`]:[]),...(retriedAssets.length?[`${retriedAssets.length} resource${retriedAssets.length===1?'':'s'} recovered on retry: ${retriedAssets.join(', ')}.`]:[]),...(slowAssets.length?[`${slowAssets.length} resource${slowAssets.length===1?' was':'s were'} slow (3 seconds or more): ${slowAssets.join(', ')}.`]:[]),...(audit.failed?[`${audit.failed} resource${audit.failed===1?'':'s'} failed and must remain blocked.`]:['No requested website resource failed.'])],
+    observations:[
+      ...(recoveredAcrossRuns.length?[`Recovered in a follow-up audit: ${recoveredAcrossRuns.join(', ')}.`]:[]),
+      ...(retriedAssets.length?[`${retriedAssets.length} resource${retriedAssets.length===1?'':'s'} recovered on retry: ${retriedAssets.join(', ')}.`]:[]),
+      ...(slowAssets.length?[`${slowAssets.length} resource${slowAssets.length===1?' was':'s were'} slow (3 seconds or more): ${slowAssets.join(', ')}.`]:[]),
+      ...(attemptedFailures?[`${attemptedFailures} resource${attemptedFailures===1?'':'s'} failed and must remain blocked.`]:[]),
+      ...(deferredAssets?[`${deferredAssets} queued resource${deferredAssets===1?' was':'s were'} deferred after a hosting limit and must still be checked.`]:[]),
+      ...(!audit.failed?['No requested website resource failed.']:[])
+    ],
     prohibited_claims:['Do not claim that every payslip or language is supported.','Do not claim underpayment, overpayment, tax liability, pension eligibility, or legal compliance from this website audit.','Do not publish changes automatically; human review remains required.']
   };
-  const primary=ordered[0],decision_brief={state:decision,headline:blocking?'Release is blocked by verified failures.':readiness==='review-ready'?'Automated website evidence is complete; human approval is still required.':'More evidence is required before a release decision.',because:decision_reasons,next_step:primary?.action||'Run the full release gate and record a human decision.',success_measure:primary?.done_when||'A fresh verification run passes without a release blocker.',evidence:primary?.evidence||[]};
+  const primary=ordered[0],decision_brief={state:decision,headline:blocking?(deferredAssets?'Release is blocked while required hosting checks are deferred.':'Release is blocked by verified failures.'):readiness==='review-ready'?'Automated website evidence is complete; human approval is still required.':'More evidence is required before a release decision.',because:decision_reasons,next_step:primary?.action||'Run the full release gate and record a human decision.',success_measure:primary?.done_when||'A fresh verification run passes without a release blocker.',evidence:primary?.evidence||[]};
   self.postMessage({type:'advisor-complete',ok:blocking===0,focus,counts,coverage,confidence,confidence_scope:evidence_digest.confidence_scope,evidence_summary,evidence_digest,decision_brief,readiness,decision,decision_reasons,next_issue_id:primary?.id||'',next_action:primary?.action||'',recommendations:ordered,summary:blocking?`Advisor found ${blocking} release-blocking action${blocking===1?'':'s'} for the ${focus} review. Website-evidence confidence: ${confidence}%.`:`Advisor produced ${ordered.length} prioritized ${focus} review actions with no P0 blocker. Evidence coverage: ${completeGroups}/${Object.keys(coverage).length} areas complete. Website-evidence confidence: ${confidence}%.`});
 }
 
