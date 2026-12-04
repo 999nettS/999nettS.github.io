@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-04T06:52:03.000Z",
+  "checked_at": "2026-12-04T06:58:08.000Z",
   "score": 100,
   "pages_checked": 20,
   "findings_count": 0,
@@ -15,10 +15,10 @@
     "document-check.mjs": "32a46a21bb29a22040b890f3180dc698d3cdc481f6cffc10b539197dfece29a9",
     "payslip-evidence.mjs": "3ed60b6cb9cb86a45799bc26399b789fc3a6157deffc027aec6cce6825d2f67e",
     "pension-evidence.mjs": "497aee2b2983b4be61659923b18b2a50bc07a34fe7f9da51c89e4d50be4001f2",
-    "quality-center.js": "5b598c5599e8d0dc910aa11317e5d63793cc3139c76dc156e588db2b08bfb8a7",
+    "quality-center.js": "afff8f697eb569003346ac45447af041e556f9c26eec6b240ee1ce261a2d51bd",
     "quality-worker.js": "d68d0a5026d2a9e3b3307a5f2c5b938ab33cbeffdea701cca0231f6317dcac0b",
     "style.css": "cab03545102504fc18f0994728a161a451fabb79538aada02ddc515efc9cb6ec",
-    "sw.js": "b880ed2ab3149e361c742ead5eb75cff26f116786a6a4e7becef84d34ad82a98",
+    "sw.js": "c43dcfa99ce9a389f8a604e6bb8ad339e5cb83a665bed871a1552f673251bf08",
     "take-home-calculator.html": "310a749bb61c7356dbc82bfe1e34729eb52cba0b06451ad0f49d5b542fb68453",
     "calculator.js": "489035a89891363b612d09d5c2bc50006f42298fedab1e34da4b5b273f6f9a45",
     "data/rates.json": "6aafcb8fd66470c4c998448884df498d41d550832a4980c2be11aa98d3bc55a5"

@@ -21,7 +21,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   const releaseEvidence=['data/quality-status.json','app.html','payslip-check.html','pension-check.html',
     'calculator-core.mjs','document-check.mjs','payslip-evidence.mjs','pension-evidence.mjs',
     'take-home-calculator.html','calculator.js','data/rates.json','quality-center.js','quality-worker.js','style.css','sw.js'];
-  const auditRevision=203;
+  const auditRevision=207;
   const workerUrl=`quality-worker.js?v=${auditRevision}`;
   const focusNames={release:'Release readiness',privacy:'Privacy + security',accuracy:'Official-source accuracy',mobile:'Mobile + offline',language:'Language and glossary'};
   const evidenceNames={journeys:'Customer journeys',calculations:'Calculations',document_safety:'Document safety',privacy_legal:'Privacy + legal',official_sources:'Official-source configuration',offline_mobile:'Offline + mobile',language:'Language and glossary'};
@@ -44,7 +44,12 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
   };
   const resetActivity=()=>{const log=byId('quality-activity-log');if(log){log.textContent='';logActivity(isIcelandic()?'Tilbúið að hefja einkarekna vefskoðun.':'Ready to start a private website check.','waiting')}};
   const storedAutomation=()=>{try{const value=JSON.parse(nexQualityStorage.getItem(AUTOMATION_STORAGE_KEY)||'null');return value&&Number.isFinite(value.completed_at)&&Number.isInteger(value.failed)?value:null}catch{return null}};
-  const currentAutomation=()=>{const value=storedAutomation();return value?.revision===auditRevision?value:null};
+  const currentAutomation=()=>{
+    const value=storedAutomation();
+    if(value?.revision!==auditRevision)return null;
+    const bundleDate=currentStatus?.checked_at;
+    return bundleDate&&value.bundle_checked_at!==bundleDate?null:value;
+  };
   const storedAuditSnapshot=()=>{try{const value=JSON.parse(nexQualityStorage.getItem(AUTOMATION_SNAPSHOT_KEY)||'null'),valid=value&&typeof value.completed_at==='string'&&Number.isInteger(value.checked)&&Number.isInteger(value.failed)&&Array.isArray(value.results)&&value.results.length===value.checked&&value.results.every(item=>item&&typeof item.asset==='string'&&typeof item.ok==='boolean'&&(!item.fingerprint||/^[a-f0-9]{8}$/.test(item.fingerprint)));return valid?value:null}catch{return null}};
   const saveAuditSnapshot=audit=>{const safe={completed_at:audit.completed_at,checked:audit.checked,failed:audit.failed,results:(audit.results||[]).map(({asset,ok,status,fingerprint,source_bytes})=>({asset,ok,status,...(fingerprint?{fingerprint,source_bytes}:{})}))};nexQualityStorage.setItem(AUTOMATION_SNAPSHOT_KEY,JSON.stringify(safe))};
   function renderAutomationStatus(){
@@ -413,6 +418,7 @@ const nexQualityStorage={getItem(key){try{return window.localStorage.getItem(key
         localHostRetryAt=hostDelay?now+hostDelay:0;
         nexQualityStorage.setItem(AUTOMATION_STORAGE_KEY,JSON.stringify({
           completed_at:Date.parse(liveAudit.completed_at),failed:liveAudit.failed,revision:auditRevision,
+          ...(currentStatus?.checked_at?{bundle_checked_at:currentStatus.checked_at}:{}),
           recovered_on_retry:liveAudit.recovered_on_retry||0,
           ...(hostDelay?{host_retry_at:localHostRetryAt}:{})
         }));
