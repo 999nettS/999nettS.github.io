@@ -44,6 +44,8 @@ function runAdvisor(status,audit,focus='release'){
       ?'Check the published withholding figures against Skatturinn and restore the official source link before rerunning the audit.'
       :item.failure_kind==='tax-year'
       ?'Verify official rates for the current tax year, update the source data and calculator tests, then rerun the audit.'
+      :item.failure_kind==='html-fallback'
+      ?'Check the hosting fallback rules and restore the expected asset at this path, then rerun the website worker.'
       :item.failure_kind==='redirect'
       ?'Correct the hosting redirect so this resource is served directly from the expected URL, then rerun the website worker.'
       :item.retry_after_ms>0
@@ -186,6 +188,13 @@ async function runLiveAudit(assets){
           break;
         }
         if(response.ok){
+          const type=response.headers?.get('content-type')||'';
+          if(!asset.endsWith('.html')&&/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(type)){
+            await response.body?.cancel().catch(()=>{});
+            failure_kind='html-fallback';
+            details='The host returned an HTML page instead of the required asset';
+            break;
+          }
           const {source,bytes}=await readAuditResource(response);
           source_bytes=bytes;
           if(source!==null)fingerprint=fingerprintSource(source);
