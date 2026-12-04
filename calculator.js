@@ -1,10 +1,10 @@
-import {calculateTakeHome,validatePublishedRates} from './calculator-core.mjs?v=2';
+import {calculateTakeHome,validatePublishedRates} from './calculator-core.mjs?v=3';
 
 const form=document.querySelector('[data-net-form]');
 const result=document.querySelector('[data-net-result]');
 const resetButton=document.querySelector('[data-net-reset]');
 const money=new Intl.NumberFormat('en-IS',{style:'currency',currency:'ISK',maximumFractionDigits:0});
-const percent=value=>`${(value*100).toFixed(value*100%1?1:0)}%`;
+const percent=new Intl.NumberFormat('en-IS',{style:'percent',maximumFractionDigits:2}).format;
 let activeRatesRequest=null;
 let displayedError=null;
 

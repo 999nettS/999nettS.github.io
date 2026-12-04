@@ -3,7 +3,7 @@ import {getIcelandRules,calculateTax,supportedYears} from './iceland-rules.mjs?v
 import {detectDocumentLanguageDetails,inferIcelandicPayslipContext} from './document-intake-core.mjs?v=5';
 import {assessPayslipCompleteness,formatHoursDiary} from './payslip-evidence.mjs?v=1';
 import {getOfficialRoute,officialRouteSection,buildActionLetter} from './official-routing.mjs?v=3';
-import {analyzePensionEvidence,detectPensionPeriod} from './pension-evidence.mjs?v=7';
+import {analyzePensionEvidence,detectPensionPeriod} from './pension-evidence.mjs?v=8';
 import {buildPensionComparison,pensionOptionGuidance,renderPensionComparison} from './pension-comparison.mjs?v=2';
 import {maskPrivate,cleanScannedOcr,decodeTextDocument,limitDocumentText,safeDownloadStem,stripBidiControls,validateDocumentFile} from './document-security-core.mjs?v=7';
 pdfjs.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.mjs';
@@ -316,7 +316,7 @@ function analyzePension(text){
  if(!evidence.statementPeriod&&!period)nextEvidence.push('Add the statement or transaction page showing the contribution month or statement period.');
  if(recordSource==='unknown')nextEvidence.push('Identify the issuing source: payroll, mandatory pension fund, or supplementary-savings provider.');
  if(recordSource==='payslip')nextEvidence.push('Add the authenticated pension-fund transaction for the same month; a payroll deduction alone does not prove receipt.');
- if(evidence.gross.value===null||evidence.employee.value===null||evidence.employer.value===null)nextEvidence.push('Add the contribution-detail page showing pensionable pay, employee contribution, and employer contribution for one month.');
+ if(evidence.gross.value===null||evidence.employee.value===null||evidence.employer.value===null)nextEvidence.push('Add pensionable pay and the employee and employer totals for one month. If the record lists several transactions, provide the verified monthly totals.');
  if(!evidence.hasPayslipComparison||evidence.periodCheck!=='match')nextEvidence.push('Add the matching payslip for the same month, including its employee and employer pension amounts.');
  if(!evidence.contributionMonths.supplied.length)nextEvidence.push('Add an authenticated contribution-history export to check continuity across months.');
  if(goal==='rights'&&!optionalEvidence[2][1])nextEvidence.push('Add the fund’s individual rights projection showing old-age, disability, spouse, and child benefits.');

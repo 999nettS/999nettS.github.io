@@ -13,6 +13,7 @@ function numberFrom(value){
 }
 
 function amountAfter(text,patterns){
+  const candidates=new Set(),totals=new Set();
   for(const line of String(text||'').split(/\n/)){
     for(const pattern of patterns){
       const match=line.match(pattern);
@@ -21,10 +22,14 @@ function amountAfter(text,patterns){
       const amounts=[...tail.matchAll(/-?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?:[ \u00a0]\d{3})+(?:[,.]\d+)?|\d+(?:[,.]\d+)?)/g)]
         .filter(item=>!/^\s*%/.test(tail.slice(item.index+item[0].length)))
         .map(item=>numberFrom(item[0])).filter(item=>item!==null);
-      if(amounts.length===1)return amounts[0];
+      if(amounts.length===1){
+        const isTotal=/\b(?:total|samtals|alls)\b|heildar(?:i[ðd]gjald|framlag)/i.test(line);
+        (isTotal?totals:candidates).add(amounts[0]);
+      }
     }
   }
-  return null;
+  const relevant=totals.size?totals:candidates;
+  return relevant.size===1?[...relevant][0]:null;
 }
 
 function suppliedOrExtracted(value,text,patterns){

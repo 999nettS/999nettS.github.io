@@ -1,8 +1,8 @@
-const CACHE='nex-launavakt-free-beta-204';
+const CACHE='nex-launavakt-free-beta-206';
 const CACHE_PREFIX='nex-launavakt-free-beta-';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
-  '/', '/app.html', '/quality-center.html', '/quality-center.js', '/quality-worker.js', '/work-guide.html', '/payslip-guide.html',
+  '/', '/index.html', '/app.html', '/quality-center.html', '/quality-center.js', '/quality-worker.js', '/work-guide.html', '/payslip-guide.html',
   '/take-home-calculator.html', '/mandatory-pension-guide.html',
   '/income-tax-guide.html', '/supplementary-pension-guide.html', '/choosing-pension-fund-guide.html',
   '/unions-guide.html', '/union-benefits-guide.html', '/tax-return-guide.html', '/moving-checklist.html',
@@ -25,6 +25,7 @@ function unusableAsset(pathname,response){
   if(/\.css$/i.test(pathname))return !/^text\/css(?:\s*;|$)/i.test(type);
   return /\.m?js$/i.test(pathname)&&!/^(?:application|text)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i.test(type);
 }
+const optionalOcrAsset=pathname=>/^\/vendor\/tesseract\/(?:lang\/(?:eng|isl)\.traineddata\.gz|tesseract-core-(?:lstm|simd-lstm|relaxedsimd-lstm)\.wasm(?:\.js)?)$/.test(pathname);
 const isVersionedShellAsset=url=>/^\?v=[a-z0-9._-]+$/i.test(url.search)&&APP_SHELL.includes(url.pathname);
 
 async function verifyShellChecksums(responses){
@@ -82,6 +83,9 @@ self.addEventListener('fetch',event=>{
   // Live checks need the origin response even when an offline copy exists.
   if(event.request.headers.get('X-NEX-Live-Audit')==='1')return;
   const asset=expectsAsset(url.pathname);
+  const shellPath=APP_SHELL.includes(url.pathname);
+  const cacheable=url.search?asset&&isVersionedShellAsset(url)
+    :shellPath||optionalOcrAsset(url.pathname);
   event.respondWith((async()=>{
     let originFailure;
     try{
@@ -97,7 +101,7 @@ self.addEventListener('fetch',event=>{
         await response.body?.cancel().catch(()=>{});
         throw Error('Host returned an invalid content type for a required asset');
       }
-      if(response.ok){
+      if(response.ok&&cacheable){
         await caches.open(CACHE)
           .then(cache=>cache.put(event.request,response.clone()))
           .catch(()=>{});
@@ -105,8 +109,11 @@ self.addEventListener('fetch',event=>{
       return response;
     }catch(error){
       const cache=await caches.open(CACHE).catch(()=>null);
-      let cached=await cache?.match(event.request).catch(()=>null);
+      let cached=cacheable?await cache?.match(event.request).catch(()=>null):null;
       if(asset&&(!cached||unusableAsset(url.pathname,cached))&&isVersionedShellAsset(url)){
+        cached=await cache?.match(url.pathname).catch(()=>null);
+      }
+      if(!cached&&shellPath&&event.request.mode==='navigate'){
         cached=await cache?.match(url.pathname).catch(()=>null);
       }
       if(cached&&!unusableAsset(url.pathname,cached)){

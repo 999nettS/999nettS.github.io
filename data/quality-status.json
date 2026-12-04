@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-04T06:44:11.000Z",
+  "checked_at": "2026-12-04T06:52:03.000Z",
   "score": 100,
   "pages_checked": 20,
   "findings_count": 0,
@@ -9,18 +9,18 @@
   "publication": "review-required",
   "asset_sha256": {
     "app.html": "de62b92ea5b598327b480c881a28bc5c99194696e6a61c1ffe2047eace0ff2df",
-    "payslip-check.html": "e079d034a7baf137d2f0605ffd6a4b01cdb2ee0e3088cc6fcdcb801251db44ce",
-    "pension-check.html": "aff7631ad14bd06410b6a3590f669dbafc50734f47c167bcb9377384cd686e1f",
-    "calculator-core.mjs": "67125b6ca549cecbd79a0d5ae679aa255b828bacb523b5e20b08cbb64034f9fe",
-    "document-check.mjs": "70b1459cd80b6d7917b827b7c21a0bb9e8891a8bab47aa74dc88995304046bb8",
+    "payslip-check.html": "fd4723a1f9e8d8ca1de60a8e6a899dc29468fa4f7a5daa2c61bc168ef616ce3c",
+    "pension-check.html": "c10b8274e1d7158021cd18c0ad6e1f382befcd4700b2c74cdd532deeb69e3795",
+    "calculator-core.mjs": "3a8c25ba09e44a746b69f7aa1d6582fe0ad52dcdf3863a33943d5d1600807b39",
+    "document-check.mjs": "32a46a21bb29a22040b890f3180dc698d3cdc481f6cffc10b539197dfece29a9",
     "payslip-evidence.mjs": "3ed60b6cb9cb86a45799bc26399b789fc3a6157deffc027aec6cce6825d2f67e",
-    "pension-evidence.mjs": "0a91291aec66b0e8239b0b3b0f0bbf7a3b56219049b2c372551d527164278f98",
+    "pension-evidence.mjs": "497aee2b2983b4be61659923b18b2a50bc07a34fe7f9da51c89e4d50be4001f2",
     "quality-center.js": "5b598c5599e8d0dc910aa11317e5d63793cc3139c76dc156e588db2b08bfb8a7",
     "quality-worker.js": "d68d0a5026d2a9e3b3307a5f2c5b938ab33cbeffdea701cca0231f6317dcac0b",
     "style.css": "cab03545102504fc18f0994728a161a451fabb79538aada02ddc515efc9cb6ec",
-    "sw.js": "f07f3a1d2e9cf8c5f4f02961665d3a45aaea7260ae6caa83e1b1b9bf17f03a53",
-    "take-home-calculator.html": "d412d893f7ea81addcea55002e3735a8231084eabed8e41788e0c4a7425b795b",
-    "calculator.js": "c7049d021d337e662f1b650d1d2b3a812c2194c6227f65f62c24923737ad0ab6",
+    "sw.js": "b880ed2ab3149e361c742ead5eb75cff26f116786a6a4e7becef84d34ad82a98",
+    "take-home-calculator.html": "310a749bb61c7356dbc82bfe1e34729eb52cba0b06451ad0f49d5b542fb68453",
+    "calculator.js": "489035a89891363b612d09d5c2bc50006f42298fedab1e34da4b5b273f6f9a45",
     "data/rates.json": "6aafcb8fd66470c4c998448884df498d41d550832a4980c2be11aa98d3bc55a5"
   }
 }

@@ -1,4 +1,12 @@
-export function calculateBracketTax(taxableIncome,brackets){let tax=0;const lines=[];for(const bracket of brackets){const amount=Math.max(0,Math.min(taxableIncome,bracket.to??Infinity)-bracket.from);if(!amount)continue;const part=Math.round(amount*bracket.rate);tax+=part;lines.push({amount,rate:bracket.rate,tax:part})}return{tax,lines}}
+const RATE_UNITS_PER_ONE=1_000_000;
+
+// Integer rate units keep half-ISK ties from dropping below the rounding boundary.
+function roundRate(amount,rate){
+  const units=Math.round(rate*RATE_UNITS_PER_ONE);
+  return Math.round(amount*units/RATE_UNITS_PER_ONE);
+}
+
+export function calculateBracketTax(taxableIncome,brackets){let tax=0;const lines=[];for(const bracket of brackets){const amount=Math.max(0,Math.min(taxableIncome,bracket.to??Infinity)-bracket.from);if(!amount)continue;const part=roundRate(amount,bracket.rate);tax+=part;lines.push({amount,rate:bracket.rate,tax:part})}return{tax,lines}}
 export function calculateTakeHome(input,rates){
   const gross=Number(input.gross),creditUse=Number(input.creditUse)/100;
   const mandatory=Number(input.mandatory)/100,supplementary=Number(input.supplementary)/100,union=Number(input.union)/100;
@@ -7,18 +15,18 @@ export function calculateTakeHome(input,rates){
       ||[mandatory,supplementary,union].some(value=>!Number.isFinite(value)||value<0||value>.2)
       ||mandatory+supplementary+union>=1)throw Error('One of the percentage fields is invalid or outside the supported calculator range.');
 
-  const employeePension=Math.round(gross*mandatory),supplementaryPension=Math.round(gross*supplementary);
+  const employeePension=roundRate(gross,mandatory),supplementaryPension=roundRate(gross,supplementary);
   const caps=rates.pension_tax_deductions;
-  const deductiblePension=Math.min(employeePension,Math.round(gross*caps.mandatory_max_rate))
-    +Math.min(supplementaryPension,Math.round(gross*caps.supplementary_max_rate));
+  const deductiblePension=Math.min(employeePension,roundRate(gross,caps.mandatory_max_rate))
+    +Math.min(supplementaryPension,roundRate(gross,caps.supplementary_max_rate));
   const pensionAboveTaxCap=employeePension+supplementaryPension-deductiblePension;
   const taxable=Math.max(0,gross-deductiblePension);
   const taxCalculation=calculateBracketTax(taxable,rates.withholding_tax.brackets);
-  const credit=Math.min(taxCalculation.tax,Math.round(rates.personal_tax_credit.monthly*creditUse));
-  const withholding=Math.max(0,taxCalculation.tax-credit),unionDues=Math.round(gross*union);
+  const credit=Math.min(taxCalculation.tax,roundRate(rates.personal_tax_credit.monthly,creditUse));
+  const withholding=Math.max(0,taxCalculation.tax-credit),unionDues=roundRate(gross,union);
   const net=gross-employeePension-supplementaryPension-withholding-unionDues;
-  const employerMandatory=Math.round(gross*rates.mandatory_pension.employer_rate);
-  const typicalMatch=supplementary>0?Math.round(gross*rates.supplementary_pension.typical_employer_match):0;
+  const employerMandatory=roundRate(gross,rates.mandatory_pension.employer_rate);
+  const typicalMatch=supplementary>0?roundRate(gross,rates.supplementary_pension.typical_employer_match):0;
   return {gross,creditUse,mandatory,supplementary,union,employeePension,supplementaryPension,deductiblePension,
     pensionAboveTaxCap,taxable,taxCalculation,credit,withholding,unionDues,net,employerMandatory,typicalMatch};
 }
