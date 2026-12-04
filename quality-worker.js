@@ -1,3 +1,5 @@
+const MAX_LIVE_ASSETS=28;
+
 function validAuditStatus(value){
   return Boolean(value)&&Number.isFinite(value.score)&&value.score>=0&&value.score<=100
     &&Number.isInteger(value.pages_checked)&&value.pages_checked>=0&&value.pages_checked<=1000
@@ -20,7 +22,7 @@ self.addEventListener('message',event=>{
 
 function runAdvisor(status,audit,focus='release'){
   const allowedFocus=new Set(['release','privacy','accuracy','mobile']);
-  const validAudit=audit&&Number.isInteger(audit.checked)&&audit.checked>=0&&audit.checked<=25&&Number.isInteger(audit.failed)&&audit.failed>=0&&audit.failed<=audit.checked&&(!('recovered_on_retry'in audit)||(Number.isInteger(audit.recovered_on_retry)&&audit.recovered_on_retry>=0&&audit.recovered_on_retry<=audit.checked))&&Array.isArray(audit.results)&&audit.results.length===audit.checked&&audit.results.every(item=>item&&typeof item.asset==='string'&&/^[a-z0-9][a-z0-9._/-]*$/i.test(item.asset)&&typeof item.ok==='boolean'&&Number.isInteger(item.status)&&item.status>=0&&item.status<=599&&(!('details'in item)||(typeof item.details==='string'&&item.details.length<=500))&&(!('attempts'in item)||(Number.isInteger(item.attempts)&&item.attempts>=1&&item.attempts<=2))&&(!('duration_ms'in item)||(Number.isInteger(item.duration_ms)&&item.duration_ms>=0&&item.duration_ms<=12000))&&(!('fingerprint'in item)||(typeof item.fingerprint==='string'&&/^[a-f0-9]{8}$/.test(item.fingerprint)))&&(!('source_bytes'in item)||(Number.isInteger(item.source_bytes)&&item.source_bytes>=0&&item.source_bytes<=10000000)))&&audit.failed===audit.results.filter(item=>!item.ok).length&&(!('recovered_on_retry'in audit)||audit.recovered_on_retry===audit.results.filter(item=>item.ok&&item.attempts>1).length);
+  const validAudit=audit&&Number.isInteger(audit.checked)&&audit.checked>=0&&audit.checked<=MAX_LIVE_ASSETS&&Number.isInteger(audit.failed)&&audit.failed>=0&&audit.failed<=audit.checked&&(!('recovered_on_retry'in audit)||(Number.isInteger(audit.recovered_on_retry)&&audit.recovered_on_retry>=0&&audit.recovered_on_retry<=audit.checked))&&Array.isArray(audit.results)&&audit.results.length===audit.checked&&audit.results.every(item=>item&&typeof item.asset==='string'&&/^[a-z0-9][a-z0-9._/-]*$/i.test(item.asset)&&typeof item.ok==='boolean'&&Number.isInteger(item.status)&&item.status>=0&&item.status<=599&&(!('details'in item)||(typeof item.details==='string'&&item.details.length<=500))&&(!('attempts'in item)||(Number.isInteger(item.attempts)&&item.attempts>=1&&item.attempts<=2))&&(!('duration_ms'in item)||(Number.isInteger(item.duration_ms)&&item.duration_ms>=0&&item.duration_ms<=12000))&&(!('fingerprint'in item)||(typeof item.fingerprint==='string'&&/^[a-f0-9]{8}$/.test(item.fingerprint)))&&(!('source_bytes'in item)||(Number.isInteger(item.source_bytes)&&item.source_bytes>=0&&item.source_bytes<=10000000)))&&audit.failed===audit.results.filter(item=>!item.ok).length&&(!('recovered_on_retry'in audit)||audit.recovered_on_retry===audit.results.filter(item=>item.ok&&item.attempts>1).length);
   const consistentResults=validAudit
     &&new Set(audit.results.map(item=>item.asset)).size===audit.results.length
     &&audit.results.every(item=>!item.ok||(item.status>=200&&item.status<300&&!item.failure_kind));
@@ -80,7 +82,7 @@ function runAdvisor(status,audit,focus='release'){
   if(status?.pages_checked<20)add('P1','Expand page coverage',`Only ${status.pages_checked} public pages were included.`,'Include every public page in navigation, accessibility, offline and privacy checks.');
   const verified=new Set(audit.results.filter(item=>item.ok).map(item=>item.asset));
   const evidenceGroups={
-    journeys:['app.html','payslip-check.html','pension-check.html','work-guide.html','take-home-calculator.html'],
+    journeys:['app.html','payslip-check.html','pension-check.html','work-guide.html','take-home-calculator.html','quality-center.html','quality-center.js','quality-worker.js'],
     calculations:['calculator.js','calculator-core.mjs','iceland-rules.mjs','payslip-evidence.mjs','pension-evidence.mjs','pension-comparison.mjs'],
     document_safety:['document-check.mjs','document-intake-core.mjs','document-security-core.mjs','official-routing.mjs'],
     privacy_legal:['privacy.html','terms.html','nav.js','style.css'],
@@ -154,7 +156,7 @@ async function readAuditResource(response){
 }
 
 async function runLiveAudit(assets){
-  const validAssets=Array.isArray(assets)&&assets.length>=1&&assets.length<=25
+  const validAssets=Array.isArray(assets)&&assets.length>=1&&assets.length<=MAX_LIVE_ASSETS
     &&new Set(assets).size===assets.length
     &&assets.every(asset=>typeof asset==='string'&&!asset.includes('..')&&/^[a-z0-9][a-z0-9._/-]*$/i.test(asset));
   if(!validAssets){
@@ -309,6 +311,9 @@ function validateResource(asset,source){
     'terms.html':['Content-Security-Policy','free educational preview','does not prove underpayment','qualified professional'],
     'nav.js':['window.'+'local'+'Storage.getItem(key)','skip.href="#main-content"','QUALITY CENTER','staticTranslations'],
     'style.css':[':focus-visible','@media(prefers-reduced-motion:reduce)','@media print','.skip-link:focus'],
+    'quality-center.html':['Content-Security-Policy','run-live-audit','quality-center.js'],
+    'quality-center.js':['runAutomatedAudit','runLiveAudit','new Worker','advisor-review'],
+    'quality-worker.js':['runLiveAudit','runAdvisor','validateResource','live-complete'],
     'sw.js':['const APP_SHELL=','quality-center.html','payslip-check.html']
   };
   if(required[asset]){const missing=required[asset].filter(marker=>!source.includes(marker));return missing.length?{ok:false,details:`Missing required marker: ${missing.join(', ')}`}:{ok:true,details:`Structure verified (${required[asset].length} checks)`}}

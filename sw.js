@@ -1,4 +1,5 @@
-const CACHE='nex-launavakt-free-beta-171';
+const CACHE='nex-launavakt-free-beta-174';
+const CACHE_PREFIX='nex-launavakt-free-beta-';
 const NETWORK_TIMEOUT_MS=8000;
 const APP_SHELL=[
   '/', '/app.html', '/quality-center.html', '/quality-center.js', '/quality-worker.js', '/work-guide.html', '/payslip-guide.html',
@@ -18,6 +19,7 @@ const APP_SHELL=[
 
 const expectsAsset=pathname=>/\.(?:m?js|css|json|webmanifest|png|ico|wasm|gz)$/i.test(pathname);
 const isHtml=response=>/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers.get('content-type')||'');
+const isVersionedShellAsset=url=>/^\?v=[a-z0-9._-]+$/i.test(url.search)&&APP_SHELL.includes(url.pathname);
 
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
@@ -43,7 +45,9 @@ self.addEventListener('install',event=>{
 self.addEventListener('activate',event=>{
   event.waitUntil(Promise.all([
     self.clients.claim(),
-    caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key))))
+    caches.keys().then(keys=>Promise.all(keys
+      .filter(key=>key.startsWith(CACHE_PREFIX)&&key!==CACHE)
+      .map(key=>caches.delete(key))))
   ]));
 });
 
@@ -65,14 +69,23 @@ self.addEventListener('fetch',event=>{
         throw Error('Host returned HTML for a required asset');
       }
       if(response.ok){
-        const cache=await caches.open(CACHE);
-        await cache.put(event.request,response.clone());
+        await caches.open(CACHE)
+          .then(cache=>cache.put(event.request,response.clone()))
+          .catch(()=>{});
       }
       return response;
     }catch(error){
-      const cached=await caches.match(event.request);
+      const cache=await caches.open(CACHE).catch(()=>null);
+      const cached=await cache?.match(event.request).catch(()=>null);
       if(cached&&(!asset||!isHtml(cached)))return cached;
-      if(!asset&&event.request.mode==='navigate')return caches.match('/app.html');
+      if(asset&&isVersionedShellAsset(url)){
+        const shellAsset=await cache?.match(url.pathname).catch(()=>null);
+        if(shellAsset&&!isHtml(shellAsset))return shellAsset;
+      }
+      if(!asset&&event.request.mode==='navigate'){
+        const home=await cache?.match('/app.html').catch(()=>null);
+        if(home)return home;
+      }
       return new Response('Offline resource unavailable',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
     }
   })());
